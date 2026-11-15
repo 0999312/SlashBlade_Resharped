@@ -48,7 +48,7 @@ public class ConcentrationRank implements IConcentrationRank {
 
     @Override
     public long getUnitCapacity() {
-        return UnitCapacity;
+        return UnitCapacity > 0 ? UnitCapacity : 300;
     }
 
     @Override

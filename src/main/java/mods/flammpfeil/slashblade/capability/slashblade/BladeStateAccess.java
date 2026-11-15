@@ -9,6 +9,7 @@ import mods.flammpfeil.slashblade.registry.ComboStateRegistry;
 import mods.flammpfeil.slashblade.registry.SpecialEffectsRegistry;
 import mods.flammpfeil.slashblade.util.NBTHelper;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.component.Unbreakable;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
@@ -410,6 +411,9 @@ public class BladeStateAccess {
         
         @Override
         public void setDamage(int damage) {
+            if (stack.has(DataComponents.UNBREAKABLE) || stack.getMaxDamage() <= 0 || damage < 0) {
+                return;
+            }
             int maxDamage = stack.getMaxDamage();
             BladeStateData d = data();
             if (d.broken()) {
@@ -429,6 +433,9 @@ public class BladeStateAccess {
         
         @Override
         public void setMaxDamage(int damage) {
+            if (stack.has(DataComponents.UNBREAKABLE)) {
+                return;
+            }
             stack.set(DataComponents.MAX_DAMAGE, Math.max(1, damage));
         }
         
@@ -589,8 +596,9 @@ public class BladeStateAccess {
             tag.putFloat("fallDecreaseRate", rt.fallDecreaseRate());
             tag.putFloat("AttackAmplifier", rt.attackAmplifier());
             tag.putString("currentCombo", rt.comboSeq().toString());
-            tag.putInt("Damage", stack.getDamageValue());
-            tag.putInt("maxDamage", stack.getMaxDamage());
+            boolean indestructible = stack.has(DataComponents.UNBREAKABLE) || stack.getMaxDamage() <= 0;
+            tag.putInt("Damage", indestructible ? -1 : stack.getDamageValue());
+            tag.putInt("maxDamage", indestructible ? 0 : stack.getMaxDamage());
             
             return tag;
         }
@@ -674,11 +682,28 @@ public class BladeStateAccess {
                 texture, model, effects);
             stack.set(SlashBladeDataComponents.BLADE_STATE_DATA.get(), newData);
             
+            int maxDamage = stack.getMaxDamage();
+            int damage = stack.getDamageValue();
+            boolean indestructible = false;
             if (tag.contains("maxDamage")) {
-                stack.set(DataComponents.MAX_DAMAGE, Math.max(1, tag.getInt("maxDamage")));
+                maxDamage = tag.getInt("maxDamage");
+                indestructible = maxDamage <= 0;
             }
             if (tag.contains("Damage")) {
-                stack.setDamageValue(tag.getInt("Damage"));
+                damage = tag.getInt("Damage");
+                indestructible = indestructible || damage < 0;
+            }
+            if (indestructible) {
+                // 负数耐久/负数最大耐久表示不毁（无耐久）；原版组件不接受负值，改用 UNBREAKABLE 表达
+                stack.set(DataComponents.UNBREAKABLE, new Unbreakable(true));
+            } else {
+                if (tag.contains("maxDamage")) {
+                    stack.set(DataComponents.MAX_DAMAGE, maxDamage);
+                }
+                if (maxDamage > 0 && damage >= 0) {
+                    damage = Math.min(damage, maxDamage - 1);
+                }
+                stack.setDamageValue(damage);
             }
             
             ResourceLocation comboSeq = ComboStateRegistry.NONE.getId();

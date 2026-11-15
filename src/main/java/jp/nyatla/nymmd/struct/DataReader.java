@@ -60,7 +60,15 @@ public class DataReader {
             this._buf.order(ByteOrder.LITTLE_ENDIAN);
             return;
         } catch (Exception e) {
-            throw new MmdException();
+            throw new MmdException(e);
+        }
+        finally {
+            try {
+                if (i_stream != null) {
+                    i_stream.close();
+                }
+            } catch (Exception ignored) {
+            }
         }
     }
 
@@ -115,7 +123,7 @@ public class DataReader {
             }
             return ret;
         } catch (Exception e) {
-            throw new MmdException();
+            throw new MmdException(e);
         }
     }
 }

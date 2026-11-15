@@ -229,10 +229,14 @@ public class ItemSlashBlade extends SwordItem {
     
     public static final String BREAK_ACTION_TIMEOUT = "BreakActionTimeout";
     
+    public static boolean isIndestructible(ItemStack stack) {
+        return stack.has(DataComponents.UNBREAKABLE) || stack.getMaxDamage() <= 0 || stack.getDamageValue() < 0;
+    }
+    
     @Override
     public void setDamage(ItemStack stack, int damage) {
         int maxDamage = stack.getMaxDamage();
-        if (maxDamage < 0) {
+        if (isIndestructible(stack) || damage < 0) {
             return;
         }
         var state = BladeStateAccess.of(stack).orElseThrow();
@@ -248,7 +252,7 @@ public class ItemSlashBlade extends SwordItem {
     
     @Override
     public <T extends LivingEntity> int damageItem(ItemStack stack, int amount, @Nullable T entity, Consumer<Item> onBroken) {
-        if (stack.getMaxDamage() <= 0) {
+        if (isIndestructible(stack)) {
             return 0;
         }
         
@@ -311,8 +315,8 @@ public class ItemSlashBlade extends SwordItem {
                         itemEntity.setDefaultPickUpDelay();
                         user.level().addFreshEntity(itemEntity);
                     }
-                    state.setProudSoulCount(state.getProudSoulCount() - 100);
                 }
+                state.setProudSoulCount(state.getProudSoulCount() - count * 100);
             }
             
             ItemStack soul = new ItemStack(SlashBladeItems.PROUDSOUL_TINY.get());
@@ -516,7 +520,7 @@ public class ItemSlashBlade extends SwordItem {
                             player.giveExperiencePoints(expCostFlag ? -expCost : 0);
                             player.causeFoodExhaustion(
                                 SlashBladeConfig.BEWITCHED_HUNGER_EXHAUSTION.get().floatValue() * level);
-                            stack.setDamageValue(stack.getDamageValue() - level);
+                            stack.setDamageValue(Math.max(0, stack.getDamageValue() - level));
                         }
                     }
                 }
@@ -561,6 +565,9 @@ public class ItemSlashBlade extends SwordItem {
     
     @Nullable
     public static ResourceLocation parseBladeID(String key) {
+        if (key == null || key.length() < 5) {
+            return null;
+        }
         return ResourceLocation.tryParse(key.substring(5).replaceFirst("\\.", ":"));
     }
     

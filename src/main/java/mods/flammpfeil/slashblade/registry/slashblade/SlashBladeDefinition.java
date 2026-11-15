@@ -139,7 +139,7 @@ public class SlashBladeDefinition {
             switch (type) {
                 case BEWITCHED -> state.setDefaultBewitched(true);
                 case BROKEN -> {
-                    result.setDamageValue(result.getMaxDamage() - 1);
+                    result.setDamageValue(Math.max(0, result.getMaxDamage() - 1));
                     state.setBroken(true);
                 }
                 case SEALED -> state.setSealed(true);

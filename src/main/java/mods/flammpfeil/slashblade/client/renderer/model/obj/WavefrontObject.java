@@ -15,6 +15,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -263,6 +264,21 @@ public class WavefrontObject {
         return null;
     }
     
+    private <T> T resolveIndex(List<T> list, String token, String kind, int lineCount) throws ModelFormatException {
+        int index;
+        try {
+            index = Integer.parseInt(token) - 1;
+        } catch (NumberFormatException e) {
+            throw new ModelFormatException("Invalid " + kind + " index '" + token + "', line " + lineCount
+                + " in file '" + fileName + "'");
+        }
+        if (index < 0 || index >= list.size()) {
+            throw new ModelFormatException("Out of range " + kind + " index '" + token + "', line " + lineCount
+                + " in file '" + fileName + "'");
+        }
+        return list.get(index);
+    }
+    
     private Face parseFace(String line, int lineCount) throws ModelFormatException {
         Face face;
         
@@ -302,9 +318,9 @@ public class WavefrontObject {
                 for (int i = 0; i < tokens.length; ++i) {
                     subTokens = tokens[i].split("/");
                     
-                    face.vertices[i] = vertices.get(Integer.parseInt(subTokens[0]) - 1);
-                    face.textureCoordinates[i] = textureCoordinates.get(Integer.parseInt(subTokens[1]) - 1);
-                    face.vertexNormals[i] = vertexNormals.get(Integer.parseInt(subTokens[2]) - 1);
+                    face.vertices[i] = resolveIndex(vertices, subTokens[0], "vertex", lineCount);
+                    face.textureCoordinates[i] = resolveIndex(textureCoordinates, subTokens[1], "texture", lineCount);
+                    face.vertexNormals[i] = resolveIndex(vertexNormals, subTokens[2], "normal", lineCount);
                 }
                 
                 face.faceNormal = face.calculateFaceNormal();
@@ -318,8 +334,8 @@ public class WavefrontObject {
                 for (int i = 0; i < tokens.length; ++i) {
                     subTokens = tokens[i].split("/");
                     
-                    face.vertices[i] = vertices.get(Integer.parseInt(subTokens[0]) - 1);
-                    face.textureCoordinates[i] = textureCoordinates.get(Integer.parseInt(subTokens[1]) - 1);
+                    face.vertices[i] = resolveIndex(vertices, subTokens[0], "vertex", lineCount);
+                    face.textureCoordinates[i] = resolveIndex(textureCoordinates, subTokens[1], "texture", lineCount);
                 }
                 
                 face.faceNormal = face.calculateFaceNormal();
@@ -333,8 +349,8 @@ public class WavefrontObject {
                 for (int i = 0; i < tokens.length; ++i) {
                     subTokens = tokens[i].split("//");
                     
-                    face.vertices[i] = vertices.get(Integer.parseInt(subTokens[0]) - 1);
-                    face.vertexNormals[i] = vertexNormals.get(Integer.parseInt(subTokens[1]) - 1);
+                    face.vertices[i] = resolveIndex(vertices, subTokens[0], "vertex", lineCount);
+                    face.vertexNormals[i] = resolveIndex(vertexNormals, subTokens[1], "normal", lineCount);
                 }
                 
                 face.faceNormal = face.calculateFaceNormal();
@@ -345,7 +361,7 @@ public class WavefrontObject {
                 face.vertices = new Vertex[tokens.length];
                 
                 for (int i = 0; i < tokens.length; ++i) {
-                    face.vertices[i] = vertices.get(Integer.parseInt(tokens[i]) - 1);
+                    face.vertices[i] = resolveIndex(vertices, tokens[i], "vertex", lineCount);
                 }
                 
                 face.faceNormal = face.calculateFaceNormal();

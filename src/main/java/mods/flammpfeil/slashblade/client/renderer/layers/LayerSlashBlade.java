@@ -74,7 +74,7 @@ public abstract class LayerSlashBlade<T extends LivingEntity, M extends EntityMo
     public static final Quaternionf CARRY_ROTATION_RNINJA =
         new Quaternionf().rotateZYX(-1.047198F, 0, 0);
     
-    public static final Map<CarryType, CarryTypeRenderAction> CARRY_TYPE_RENDER_ACTION_MAP = new HashMap<>();
+    private static final Map<CarryType, CarryTypeRenderAction> CARRY_TYPE_RENDER_ACTION_MAP = new HashMap<>();
     
     protected static final String BLADE_LUMINOUS = "blade_luminous";
     protected static final String BLADE_DAMAGED_LUMINOUS = "blade_damaged_luminous";

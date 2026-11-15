@@ -85,7 +85,9 @@ public class KillCounter {
                 state.getProudSoulCount() + newCount);
             if (SwordType.from(stack).contains(SwordType.SOULEATER)) {
                 int damage = Math.max(1, newCount / 4);
-                stack.setDamageValue(Math.max(stack.getDamageValue() - damage, 0));
+                if (!ItemSlashBlade.isIndestructible(stack)) {
+                    stack.setDamageValue(Math.max(stack.getDamageValue() - damage, 0));
+                }
             }
             ItemSlashBlade.updateRarity(stack);
         });

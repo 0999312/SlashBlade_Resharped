@@ -97,8 +97,9 @@ public class RefineHandler {
             }
         }
         
-        if (BladeStateAccess.of(result).isPresent()) {
-            ISlashBladeState state = BladeStateAccess.of(result).orElseThrow();
+        var stateOptional = BladeStateAccess.of(result);
+        if (stateOptional.isPresent()) {
+            ISlashBladeState state = stateOptional.get();
             RefineSettlementEvent e2 = new RefineSettlementEvent(result,
                 state, materialCost, costResult, refineResult.get(), event);
             
@@ -122,7 +123,9 @@ public class RefineHandler {
                 state.setRefine(e2.getRefineResult());
             }
             
-            result.setDamageValue(result.getDamageValue() - Math.max(result.getDamageValue(), materialCost * Math.max(1, level / 2)));
+            if (!ItemSlashBlade.isIndestructible(result)) {
+                result.setDamageValue(result.getDamageValue() - Math.max(result.getDamageValue(), materialCost * Math.max(1, level / 2)));
+            }
             
             ItemSlashBlade.updateRarity(result);
         }

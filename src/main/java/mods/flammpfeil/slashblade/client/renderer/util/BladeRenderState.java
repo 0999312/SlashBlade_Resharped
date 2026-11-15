@@ -125,9 +125,10 @@ public class BladeRenderState extends RenderStateShard {
     }
 
 
-    private static final Map<ResourceLocation, RenderType> slashBladeBlendCache = new HashMap<>();
-    private static final Map<ResourceLocation, RenderType> slashBladeBlendColorWriteCache = new HashMap<>();
-    private static final Map<ResourceLocation, RenderType> slashBladeBlendLuminousCache = new HashMap<>();
+    private static final int RENDER_TYPE_CACHE_MAX = 256;
+    private static final Map<ResourceLocation, RenderType> slashBladeBlendCache = lruCache(RENDER_TYPE_CACHE_MAX);
+    private static final Map<ResourceLocation, RenderType> slashBladeBlendColorWriteCache = lruCache(RENDER_TYPE_CACHE_MAX);
+    private static final Map<ResourceLocation, RenderType> slashBladeBlendLuminousCache = lruCache(RENDER_TYPE_CACHE_MAX);
     private static final int CHARGE_EFFECT_CACHE_MAX = 256;
     private static final Map<ChargeEffectKey, RenderType> chargeEffectCache = new LinkedHashMap<>(16, 0.75f, true) {
         @Override
@@ -135,8 +136,19 @@ public class BladeRenderState extends RenderStateShard {
             return size() > CHARGE_EFFECT_CACHE_MAX;
         }
     };
-    private static final Map<ResourceLocation, RenderType> luminousDepthWriteCache = new HashMap<>();
-    private static final Map<ResourceLocation, RenderType> reverseLuminousCache = new HashMap<>();
+    private static final Map<ResourceLocation, RenderType> luminousDepthWriteCache = lruCache(RENDER_TYPE_CACHE_MAX);
+    private static final Map<ResourceLocation, RenderType> reverseLuminousCache = lruCache(RENDER_TYPE_CACHE_MAX);
+
+    private static <K, V> Map<K, V> lruCache(int maxSize) {
+        return new LinkedHashMap<>(16, 0.75f, true) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<K, V> eldest) {
+                return size() > maxSize;
+            }
+        };
+    }
 
     public static RenderType getSlashBladeBlend(ResourceLocation texture) {
         return slashBladeBlendCache.computeIfAbsent(texture, t -> {

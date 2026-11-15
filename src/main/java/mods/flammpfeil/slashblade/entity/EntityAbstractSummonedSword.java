@@ -694,7 +694,7 @@ public class EntityAbstractSummonedSword extends Projectile implements IShootabl
     }
 
     public void affectEntity(LivingEntity focusEntity, List<MobEffectInstance> effects, double factor) {
-        for (MobEffectInstance effectinstance : getPotionEffects()) {
+        for (MobEffectInstance effectinstance : effects) {
             var effect = effectinstance.getEffect();
             if (effect.value().isInstantenous()) {
                 effect.value().applyInstantenousEffect(this, this.getShooter(), focusEntity, effectinstance.getAmplifier(),

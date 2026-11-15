@@ -228,7 +228,7 @@ publisher {
     setCurseID("1022428")
     setModrinthID("slashblade-resharped")
     setVersionType("release")
-    setChangelog("Changelog WIP...")
+    setChangelog(file('changelog.md').text)
     setVersion("${project.version}")
     setDisplayName("[1.21.1] SlashBlade:Resharped - ${project.version}")
     setGameVersions("1.21.1")

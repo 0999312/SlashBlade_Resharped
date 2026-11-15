@@ -51,6 +51,7 @@ public class BladeModelManager {
                     try {
                         return new WavefrontObject(key);
                     } catch (Exception e) {
+                        SlashBlade.LOGGER.warn("Failed to load blade model: {}", key, e);
                         return defaultModel;
                     }
                 }

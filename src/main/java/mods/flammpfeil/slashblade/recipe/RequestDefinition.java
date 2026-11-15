@@ -47,7 +47,7 @@ public record RequestDefinition(ResourceLocation name, int proudSoulCount, int k
             switch (type) {
                 case BEWITCHED -> state.setDefaultBewitched(true);
                 case BROKEN -> {
-                    blade.setDamageValue(blade.getMaxDamage() - 1);
+                    blade.setDamageValue(Math.max(0, blade.getMaxDamage() - 1));
                     state.setBroken(true);
                 }
                 case SEALED -> state.setSealed(true);

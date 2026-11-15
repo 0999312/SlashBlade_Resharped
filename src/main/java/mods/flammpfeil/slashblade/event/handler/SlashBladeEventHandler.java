@@ -22,6 +22,9 @@ public class SlashBladeEventHandler {
     public static void onLivingOnFire(LivingIncomingDamageEvent event) {
         LivingEntity victim = event.getEntity();
         DamageSource source = event.getSource();
+        if (!source.is(DamageTypeTags.IS_FIRE)) {
+            return;
+        }
         var enchantmentLookup = victim.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
         var fireProtection = enchantmentLookup.getOrThrow(Enchantments.FIRE_PROTECTION);
 
@@ -29,10 +32,6 @@ public class SlashBladeEventHandler {
         if (stack.getEnchantmentLevel(fireProtection) <= 0) {
             return;
         }
-        if (!source.is(DamageTypeTags.IS_FIRE)) {
-            return;
-        }
-
         event.setCanceled(true);
     }
 
