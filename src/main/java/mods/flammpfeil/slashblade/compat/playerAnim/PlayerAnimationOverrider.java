@@ -9,6 +9,9 @@ import mods.flammpfeil.slashblade.event.BladeMotionEvent;
 import mods.flammpfeil.slashblade.event.client.PlayerAnimationInitEvent;
 import mods.flammpfeil.slashblade.init.DefaultResources;
 import mods.flammpfeil.slashblade.registry.ComboStateRegistry;
+import mods.flammpfeil.slashblade.registry.combo.ComboState;
+import mods.flammpfeil.slashblade.registry.combo.motion.RootMotionApplier;
+import mods.flammpfeil.slashblade.registry.combo.motion.RootMotionSettings;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
@@ -64,10 +67,36 @@ public class PlayerAnimationOverrider {
         
         if (supplier != null) {
             IAnimation animation = supplier.get();
-            int elapsedTicks = Mth.floor(Math.max(0L, player.level().getGameTime() - event.getActionTime()) + 1L);
+            ComboState combo = ComboStateRegistry.REGISTRY.get(event.getCombo());
+            int lagTicks = Mth.floor(Math.max(0L, player.level().getGameTime() - event.getActionTime()));
+            double priorOrigin = RootMotionApplier.getInstance().getClientVisualOriginFrame(player);
             animationStack.removeLayer(0);
             if (animation instanceof PlayerAnimationBase base) {
-                base.play(elapsedTicks);
+                double speed = 1.0D;
+                if (combo != null) {
+                    speed = combo.getSpeed();
+                    base.setSpeed(speed);
+                    RootMotionSettings rm = combo.getRootMotion();
+                    base.configureRootMotion(rm);
+                    if (rm.hasActiveAxis()) {
+                        double initFrame = rm.resolveStartFrame(combo.getStartFrame());
+                        double maxStep = Math.max(2.5D, 2.25D * 1.5D * Math.max(0.5D, speed));
+                        double fallbackOrigin = !Double.isNaN(priorOrigin)
+                            && initFrame > priorOrigin + 1.0e-4D
+                            ? priorOrigin
+                            : initFrame;
+                        // 若 RootMotionApplier 已在更早的监听顺序中更新了会话，直接读取权威会话基准帧
+                        double currentOrigin = RootMotionApplier.getInstance().getClientVisualOriginFrame(player);
+                        if (!Double.isNaN(currentOrigin) && Math.abs(currentOrigin - initFrame) > 1.0e-4D) {
+                            fallbackOrigin = currentOrigin;
+                        } else if (Double.isNaN(currentOrigin) && Math.abs(initFrame - fallbackOrigin) > maxStep * 32.0D) {
+                            fallbackOrigin = initFrame;
+                        }
+                        base.latchVisualOriginFrame(rm.resolveVisualOriginFrame(fallbackOrigin));
+                    }
+                }
+                base.bindEntity(player);
+                base.play((double) lagTicks * speed);
             }
             animationStack.addAnimLayer(0, animation);
         }

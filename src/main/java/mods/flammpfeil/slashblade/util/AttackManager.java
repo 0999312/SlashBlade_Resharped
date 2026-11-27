@@ -12,6 +12,7 @@ import mods.flammpfeil.slashblade.entity.EntitySlashEffect;
 import mods.flammpfeil.slashblade.entity.IShootable;
 import mods.flammpfeil.slashblade.event.SlashBladeEvent;
 import mods.flammpfeil.slashblade.registry.ModAttributes;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerLevel;
@@ -25,6 +26,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.phys.Vec3;
@@ -32,6 +34,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Consumer;
 
 import static mods.flammpfeil.slashblade.SlashBladeConfig.SLASHBLADE_DAMAGE_MULTIPLIER;
@@ -40,10 +43,10 @@ public class AttackManager {
     public static boolean isPowered(LivingEntity entity) {
         ItemStack blade = entity.getMainHandItem();
         boolean result = entity.hasEffect(MobEffects.DAMAGE_BOOST) || entity.hasEffect(MobEffects.HUNGER);
-        var bladeState = BladeStateAccess.of(blade);
+        Optional<ISlashBladeState> bladeState = BladeStateAccess.of(blade);
         if (bladeState.isPresent()) {
-            var state = bladeState.orElseThrow();
-            var event = new SlashBladeEvent.PowerBladeEvent(blade, state, entity, result);
+            ISlashBladeState state = bladeState.orElseThrow();
+            SlashBladeEvent.PowerBladeEvent event = new SlashBladeEvent.PowerBladeEvent(blade, state, entity, result);
             NeoForge.EVENT_BUS.post(event);
             result = event.isPowered();
         }
@@ -195,7 +198,7 @@ public class AttackManager {
                                     0.05D,
                                     Math.cos(yRot * (float) Math.PI / 180.0F) * 0.5));
                                 double baseAmount = living.getAttributeValue(Attributes.ATTACK_DAMAGE);
-                                var enchLookup = living.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
+                                HolderLookup.RegistryLookup<Enchantment> enchLookup = living.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
                                 int powerLevel = EnchantmentHelper.getTagEnchantmentLevel(enchLookup.getOrThrow(Enchantments.POWER), living.getMainHandItem());
                                 baseAmount *= 1 + powerLevel * 0.1;
                                 baseAmount += AttackHelper.getRankBonus(living);
@@ -237,6 +240,12 @@ public class AttackManager {
     public static List<Entity> areaAttack(LivingEntity playerIn, Consumer<LivingEntity> beforeHit, float comboRatio,
                                           boolean forceHit, boolean resetHit, boolean mute,
                                           @Nullable List<Entity> exclude) {
+        return areaAttack(playerIn, beforeHit, comboRatio, forceHit, resetHit, mute, exclude, null);
+    }
+    
+    public static List<Entity> areaAttack(LivingEntity playerIn, Consumer<LivingEntity> beforeHit, float comboRatio,
+                                          boolean forceHit, boolean resetHit, boolean mute,
+                                          @Nullable List<Entity> exclude, @Nullable DamageSource damageSource) {
         List<Entity> founds = Lists.newArrayList();
         
         if (!playerIn.level().isClientSide()) {
@@ -250,7 +259,7 @@ public class AttackManager {
                 if (entity instanceof LivingEntity living) {
                     beforeHit.accept(living);
                 }
-                doMeleeAttack(playerIn, entity, forceHit, resetHit, comboRatio);
+                doMeleeAttack(playerIn, entity, forceHit, resetHit, comboRatio, damageSource);
             }
         }
         
@@ -276,8 +285,22 @@ public class AttackManager {
     }
     
     public static <E extends Entity & IShootable> List<Entity> areaAttack(E owner, Consumer<LivingEntity> beforeHit,
+                                                                          double reach, boolean forceHit, boolean resetHit,
+                                                                          @Nullable List<Entity> exclude,
+                                                                          @Nullable DamageSource damageSource) {
+        return areaAttack(owner, beforeHit, reach, forceHit, resetHit, 1.0F, exclude, damageSource);
+    }
+    
+    public static <E extends Entity & IShootable> List<Entity> areaAttack(E owner, Consumer<LivingEntity> beforeHit,
                                                                           double reach, boolean forceHit, boolean resetHit, float comboRatio,
                                                                           @Nullable List<Entity> exclude) {
+        return areaAttack(owner, beforeHit, reach, forceHit, resetHit, comboRatio, exclude, null);
+    }
+    
+    public static <E extends Entity & IShootable> List<Entity> areaAttack(E owner, Consumer<LivingEntity> beforeHit,
+                                                                          double reach, boolean forceHit, boolean resetHit, float comboRatio,
+                                                                          @Nullable List<Entity> exclude,
+                                                                          @Nullable DamageSource damageSource) {
         List<Entity> founds = Lists.newArrayList();
         
         if (!owner.level().isClientSide()) {
@@ -286,6 +309,10 @@ public class AttackManager {
             if (exclude != null) {
                 founds.removeAll(exclude);
             }
+            
+            DamageSource resolvedSource = damageSource != null
+                ? damageSource
+                : owner.damageSources().indirectMagic(owner, owner.getShooter());
             
             for (Entity entity : founds) {
                 
@@ -296,7 +323,7 @@ public class AttackManager {
                 double baseAmount = owner.getDamage();
                 if (owner.getShooter() instanceof LivingEntity living) {
                     if (!(owner instanceof EntitySlashEffect)) {
-                        var enchLookup2 = living.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
+                        HolderLookup.RegistryLookup<Enchantment> enchLookup2 = living.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
                         int powerLevel = EnchantmentHelper.getTagEnchantmentLevel(enchLookup2.getOrThrow(Enchantments.POWER), living.getMainHandItem());
                         baseAmount += powerLevel * 0.1;
                     }
@@ -307,8 +334,7 @@ public class AttackManager {
                     
                 }
                 
-                doAttackWith(owner.damageSources().indirectMagic(owner, owner.getShooter()), (float) baseAmount, entity,
-                    forceHit, resetHit);
+                doAttackWith(resolvedSource, (float) baseAmount, entity, forceHit, resetHit);
             }
         }
         
@@ -340,11 +366,16 @@ public class AttackManager {
     }
     
     public static void doMeleeAttack(LivingEntity attacker, Entity target, boolean forceHit, boolean resetHit, float comboRatio) {
+        doMeleeAttack(attacker, target, forceHit, resetHit, comboRatio, null);
+    }
+    
+    public static void doMeleeAttack(LivingEntity attacker, Entity target, boolean forceHit, boolean resetHit, float comboRatio,
+                                     @Nullable DamageSource damageSource) {
         doManagedAttack((t) ->
             BladeStateAccess.of(attacker.getMainHandItem()).ifPresent((state) -> {
                 try {
                     state.setOnClick(true);
-                    AttackHelper.attack(attacker, t, comboRatio);
+                    AttackHelper.attack(attacker, t, comboRatio, damageSource);
                 } finally {
                     state.setOnClick(false);
                 }

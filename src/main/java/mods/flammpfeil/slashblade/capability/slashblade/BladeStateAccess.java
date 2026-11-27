@@ -9,22 +9,22 @@ import mods.flammpfeil.slashblade.registry.ComboStateRegistry;
 import mods.flammpfeil.slashblade.registry.SpecialEffectsRegistry;
 import mods.flammpfeil.slashblade.util.NBTHelper;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.world.item.component.Unbreakable;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.Unbreakable;
 import net.minecraft.world.phys.Vec3;
 
 import javax.annotation.Nullable;
 import java.awt.*;
-import java.util.ArrayList;
-import java.util.Collection;
+import java.util.*;
 import java.util.List;
-import java.util.Optional;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 public class BladeStateAccess {
     public static Optional<ISlashBladeState> of(ItemStack stack) {
@@ -47,10 +47,10 @@ public class BladeStateAccess {
             data = new BladeStateData(
                 "", detune.getBaseAttackModifier(), 0, 0, 0, false, false,
                 BladeStateData.DEFAULT_SLASH_ARTS, false, Optional.empty(), detune.isDestructable(), BladeStateData.DEFAULT_COMBO_ROOT,
-                CarryType.PSO2, 0xFF3333FF, false, Vec3.ZERO,
+                CarryType.PSO2, 0xFF3333FF, false, Vec3.ZERO, Vec3.ZERO,
                 Optional.of(detune.getTexture()),
                 Optional.of(detune.getModel()),
-                java.util.Collections.emptyList()
+                Collections.emptyList()
             );
         }
         stack.set(SlashBladeDataComponents.BLADE_STATE_DATA.get(), data);
@@ -98,7 +98,7 @@ public class BladeStateAccess {
             return stack.getOrDefault(SlashBladeDataComponents.BLADE_RUNTIME_STATE.get(), BladeRuntimeStateData.DEFAULT);
         }
         
-        private void updateRuntime(java.util.function.UnaryOperator<BladeRuntimeStateData> updater) {
+        private void updateRuntime(UnaryOperator<BladeRuntimeStateData> updater) {
             stack.update(SlashBladeDataComponents.BLADE_RUNTIME_STATE.get(), BladeRuntimeStateData.DEFAULT, updater);
         }
         
@@ -119,7 +119,7 @@ public class BladeStateAccess {
                 Optional.ofNullable(translationKey).orElse(""), d.baseAttackModifier(),
                 d.proudSoul(), d.killCount(), d.refine(), d.broken(), d.sealed(),
                 d.slashArtsKey(), d.defaultBewitched(), d.defaultSwordTypes(), d.destructable(), d.comboRoot(),
-                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(),
+                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(), d.firstPersonOffset(),
                 d.texture(), d.model(), d.specialEffects()));
         }
         
@@ -133,7 +133,7 @@ public class BladeStateAccess {
             update(d -> new BladeStateData(d.translationKey(), baseAttackModifier,
                 d.proudSoul(), d.killCount(), d.refine(), d.broken(), d.sealed(),
                 d.slashArtsKey(), d.defaultBewitched(), d.defaultSwordTypes(), d.destructable(), d.comboRoot(),
-                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(),
+                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(), d.firstPersonOffset(),
                 d.texture(), d.model(), d.specialEffects()));
         }
         
@@ -147,7 +147,7 @@ public class BladeStateAccess {
             update(d -> new BladeStateData(d.translationKey(), d.baseAttackModifier(),
                 Math.max(0, psCount), d.killCount(), d.refine(), d.broken(), d.sealed(),
                 d.slashArtsKey(), d.defaultBewitched(), d.defaultSwordTypes(), d.destructable(), d.comboRoot(),
-                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(),
+                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(), d.firstPersonOffset(),
                 d.texture(), d.model(), d.specialEffects()));
         }
         
@@ -161,7 +161,7 @@ public class BladeStateAccess {
             update(d -> new BladeStateData(d.translationKey(), d.baseAttackModifier(),
                 d.proudSoul(), killCount, d.refine(), d.broken(), d.sealed(),
                 d.slashArtsKey(), d.defaultBewitched(), d.defaultSwordTypes(), d.destructable(), d.comboRoot(),
-                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(),
+                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(), d.firstPersonOffset(),
                 d.texture(), d.model(), d.specialEffects()));
         }
         
@@ -175,7 +175,7 @@ public class BladeStateAccess {
             update(d -> new BladeStateData(d.translationKey(), d.baseAttackModifier(),
                 d.proudSoul(), d.killCount(), refine, d.broken(), d.sealed(),
                 d.slashArtsKey(), d.defaultBewitched(), d.defaultSwordTypes(), d.destructable(), d.comboRoot(),
-                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(),
+                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(), d.firstPersonOffset(),
                 d.texture(), d.model(), d.specialEffects()));
         }
         
@@ -189,7 +189,7 @@ public class BladeStateAccess {
             update(d -> new BladeStateData(d.translationKey(), d.baseAttackModifier(),
                 d.proudSoul(), d.killCount(), d.refine(), broken, d.sealed(),
                 d.slashArtsKey(), d.defaultBewitched(), d.defaultSwordTypes(), d.destructable(), d.comboRoot(),
-                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(),
+                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(), d.firstPersonOffset(),
                 d.texture(), d.model(), d.specialEffects()));
         }
         
@@ -203,7 +203,7 @@ public class BladeStateAccess {
             update(d -> new BladeStateData(d.translationKey(), d.baseAttackModifier(),
                 d.proudSoul(), d.killCount(), d.refine(), d.broken(), sealed,
                 d.slashArtsKey(), d.defaultBewitched(), d.defaultSwordTypes(), d.destructable(), d.comboRoot(),
-                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(),
+                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(), d.firstPersonOffset(),
                 d.texture(), d.model(), d.specialEffects()));
         }
         
@@ -217,7 +217,7 @@ public class BladeStateAccess {
             update(d -> new BladeStateData(d.translationKey(), d.baseAttackModifier(),
                 d.proudSoul(), d.killCount(), d.refine(), d.broken(), d.sealed(),
                 key != null ? key : BladeStateData.DEFAULT_SLASH_ARTS, d.defaultBewitched(), d.defaultSwordTypes(), d.destructable(), d.comboRoot(),
-                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(),
+                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(), d.firstPersonOffset(),
                 d.texture(), d.model(), d.specialEffects()));
         }
         
@@ -231,7 +231,7 @@ public class BladeStateAccess {
             update(d -> new BladeStateData(d.translationKey(), d.baseAttackModifier(),
                 d.proudSoul(), d.killCount(), d.refine(), d.broken(), d.sealed(),
                 d.slashArtsKey(), defaultBewitched, d.defaultSwordTypes(), d.destructable(), d.comboRoot(),
-                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(),
+                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(), d.firstPersonOffset(),
                 d.texture(), d.model(), d.specialEffects()));
         }
         
@@ -246,7 +246,7 @@ public class BladeStateAccess {
                 d.proudSoul(), d.killCount(), d.refine(), d.broken(), d.sealed(),
                 d.slashArtsKey(), d.defaultBewitched(), d.defaultSwordTypes(), d.destructable(), d.comboRoot(),
                 carryType != null ? carryType : CarryType.PSO2,
-                d.effectColor(), d.effectColorInverse(), d.adjust(),
+                d.effectColor(), d.effectColorInverse(), d.adjust(), d.firstPersonOffset(),
                 d.texture(), d.model(), d.specialEffects()));
         }
         
@@ -266,7 +266,7 @@ public class BladeStateAccess {
                 d.proudSoul(), d.killCount(), d.refine(), d.broken(), d.sealed(),
                 d.slashArtsKey(), d.defaultBewitched(), d.defaultSwordTypes(), d.destructable(), d.comboRoot(),
                 d.carryType(), effectColor != null ? effectColor.getRGB() : 0xFF3333FF,
-                d.effectColorInverse(), d.adjust(),
+                d.effectColorInverse(), d.adjust(), d.firstPersonOffset(),
                 d.texture(), d.model(), d.specialEffects()));
         }
         
@@ -280,7 +280,7 @@ public class BladeStateAccess {
             update(d -> new BladeStateData(d.translationKey(), d.baseAttackModifier(),
                 d.proudSoul(), d.killCount(), d.refine(), d.broken(), d.sealed(),
                 d.slashArtsKey(), d.defaultBewitched(), d.defaultSwordTypes(), d.destructable(), d.comboRoot(),
-                d.carryType(), d.effectColor(), effectColorInverse, d.adjust(),
+                d.carryType(), d.effectColor(), effectColorInverse, d.adjust(), d.firstPersonOffset(),
                 d.texture(), d.model(), d.specialEffects()));
         }
         
@@ -295,7 +295,22 @@ public class BladeStateAccess {
                 d.proudSoul(), d.killCount(), d.refine(), d.broken(), d.sealed(),
                 d.slashArtsKey(), d.defaultBewitched(), d.defaultSwordTypes(), d.destructable(), d.comboRoot(),
                 d.carryType(), d.effectColor(), d.effectColorInverse(),
-                adjust != null ? adjust : Vec3.ZERO,
+                adjust != null ? adjust : Vec3.ZERO, d.firstPersonOffset(),
+                d.texture(), d.model(), d.specialEffects()));
+        }
+        
+        @Override
+        public Vec3 getFirstPersonOffset() {
+            return data().firstPersonOffset();
+        }
+        
+        @Override
+        public void setFirstPersonOffset(@Nullable Vec3 firstPersonOffset) {
+            update(d -> new BladeStateData(d.translationKey(), d.baseAttackModifier(),
+                d.proudSoul(), d.killCount(), d.refine(), d.broken(), d.sealed(),
+                d.slashArtsKey(), d.defaultBewitched(), d.defaultSwordTypes(), d.destructable(), d.comboRoot(),
+                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(),
+                firstPersonOffset != null ? firstPersonOffset : Vec3.ZERO,
                 d.texture(), d.model(), d.specialEffects()));
         }
         
@@ -309,7 +324,7 @@ public class BladeStateAccess {
             update(d -> new BladeStateData(d.translationKey(), d.baseAttackModifier(),
                 d.proudSoul(), d.killCount(), d.refine(), d.broken(), d.sealed(),
                 d.slashArtsKey(), d.defaultBewitched(), d.defaultSwordTypes(), d.destructable(), d.comboRoot(),
-                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(),
+                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(), d.firstPersonOffset(),
                 Optional.ofNullable(texture), d.model(), d.specialEffects()));
         }
         
@@ -323,7 +338,7 @@ public class BladeStateAccess {
             update(d -> new BladeStateData(d.translationKey(), d.baseAttackModifier(),
                 d.proudSoul(), d.killCount(), d.refine(), d.broken(), d.sealed(),
                 d.slashArtsKey(), d.defaultBewitched(), d.defaultSwordTypes(), d.destructable(), d.comboRoot(),
-                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(),
+                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(), d.firstPersonOffset(),
                 d.texture(), Optional.ofNullable(model), d.specialEffects()));
         }
         
@@ -343,7 +358,7 @@ public class BladeStateAccess {
             update(d -> new BladeStateData(d.translationKey(), d.baseAttackModifier(),
                 d.proudSoul(), d.killCount(), d.refine(), d.broken(), d.sealed(),
                 d.slashArtsKey(), d.defaultBewitched(), d.defaultSwordTypes(), d.destructable(), resolved,
-                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(),
+                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(), d.firstPersonOffset(),
                 d.texture(), d.model(), d.specialEffects()));
         }
         
@@ -354,14 +369,11 @@ public class BladeStateAccess {
         
         @Override
         public void setSpecialEffects(@Nullable ListTag list) {
-            List<ResourceLocation> result = new ArrayList<>();
+            List<ResourceLocation> result;
             if (list != null) {
-                list.forEach(tag -> {
-                    ResourceLocation se = ResourceLocation.tryParse(tag.getAsString());
-                    if (se != null && SpecialEffectsRegistry.REGISTRY.containsKey(se)) {
-                        result.add(se);
-                    }
-                });
+                result = list.stream().map(tag -> ResourceLocation.tryParse(tag.getAsString())).filter(se -> se != null && SpecialEffectsRegistry.REGISTRY.containsKey(se)).collect(Collectors.toList());
+            } else {
+                result = new ArrayList<>();
             }
             update(d -> d.withSpecialEffects(result));
         }
@@ -417,7 +429,7 @@ public class BladeStateAccess {
             int maxDamage = stack.getMaxDamage();
             BladeStateData d = data();
             if (d.broken()) {
-                if (damage <= 0 && !d.sealed()) {
+                if (damage == 0 && !d.sealed()) {
                     setBroken(false);
                 } else if (maxDamage < damage) {
                     damage = Math.min(damage, maxDamage - 1);
@@ -449,7 +461,7 @@ public class BladeStateAccess {
             update(d -> new BladeStateData(d.translationKey(), d.baseAttackModifier(),
                 d.proudSoul(), d.killCount(), d.refine(), d.broken(), d.sealed(),
                 d.slashArtsKey(), d.defaultBewitched(), d.defaultSwordTypes(), destructable, d.comboRoot(),
-                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(),
+                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(), d.firstPersonOffset(),
                 d.texture(), d.model(), d.specialEffects()));
         }
         
@@ -463,7 +475,7 @@ public class BladeStateAccess {
             update(d -> new BladeStateData(d.translationKey(), d.baseAttackModifier(),
                 d.proudSoul(), d.killCount(), d.refine(), d.broken(), d.sealed(),
                 d.slashArtsKey(), d.defaultBewitched(), Optional.of(defaultSwordTypes), d.destructable(), d.comboRoot(),
-                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(),
+                d.carryType(), d.effectColor(), d.effectColorInverse(), d.adjust(), d.firstPersonOffset(),
                 d.texture(), d.model(), d.specialEffects()));
         }
         
@@ -579,6 +591,7 @@ public class BladeStateAccess {
             tag.putInt("SummonedSwordColor", d.effectColor());
             tag.putBoolean("SummonedSwordColorInverse", d.effectColorInverse());
             tag.put("adjustXYZ", NBTHelper.newDoubleNBTList(d.adjust()));
+            tag.put("firstPersonOffsetXYZ", NBTHelper.newDoubleNBTList(d.firstPersonOffset()));
             d.texture().ifPresent(loc -> tag.putString("TextureName", loc.toString()));
             d.model().ifPresent(loc -> tag.putString("ModelName", loc.toString()));
             tag.putString("ComboRoot", d.comboRoot().toString());
@@ -633,6 +646,8 @@ public class BladeStateAccess {
             int color = tag.contains("SummonedSwordColor") ? tag.getInt("SummonedSwordColor") : d.effectColor();
             boolean colorInverse = tag.contains("SummonedSwordColorInverse") ? tag.getBoolean("SummonedSwordColorInverse") : d.effectColorInverse();
             Vec3 adjust = tag.contains("adjustXYZ") ? NBTHelper.getVector3d(tag, "adjustXYZ") : d.adjust();
+            Vec3 firstPersonOffset = tag.contains("firstPersonOffsetXYZ")
+                ? NBTHelper.getVector3d(tag, "firstPersonOffsetXYZ") : d.firstPersonOffset();
             
             Optional<ResourceLocation> texture = tag.contains("TextureName")
                 ? Optional.ofNullable(ResourceLocation.tryParse(tag.getString("TextureName"))) : d.texture();
@@ -647,15 +662,11 @@ public class BladeStateAccess {
             
             List<ResourceLocation> effects;
             if (tag.contains("SpecialEffects")) {
-                List<ResourceLocation> newEffects = new ArrayList<>();
                 ListTag list = tag.getList("SpecialEffects", 8);
-                for (int i = 0; i < list.size(); i++) {
-                    ResourceLocation se = ResourceLocation.tryParse(list.getString(i));
-                    if (se != null) {
-                        newEffects.add(se);
-                    }
-                }
-                effects = newEffects;
+                effects = IntStream.range(0, list.size())
+                    .mapToObj(i -> ResourceLocation.tryParse(list.getString(i)))
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toList());
             } else {
                 effects = new ArrayList<>(d.specialEffects());
             }
@@ -679,7 +690,7 @@ public class BladeStateAccess {
             BladeStateData newData = new BladeStateData(translationKey, baseAttack, proudSoul, killCount,
                 refine, broken, sealed, slashArts != null ? slashArts : BladeStateData.DEFAULT_SLASH_ARTS,
                 defaultBewitched, Optional.of(defaultSwordTypes), destructable, comboRoot, carryType, color, colorInverse, adjust,
-                texture, model, effects);
+                firstPersonOffset, texture, model, effects);
             stack.set(SlashBladeDataComponents.BLADE_STATE_DATA.get(), newData);
             
             int maxDamage = stack.getMaxDamage();

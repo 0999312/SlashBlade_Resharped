@@ -7,15 +7,19 @@ import mods.flammpfeil.slashblade.capability.slashblade.BladeStateAccess;
 import mods.flammpfeil.slashblade.capability.slashblade.ISlashBladeState;
 import mods.flammpfeil.slashblade.init.DefaultResources;
 import mods.flammpfeil.slashblade.registry.ComboStateRegistry;
+import mods.flammpfeil.slashblade.registry.combo.motion.RootMotionSettings;
 import mods.flammpfeil.slashblade.slasharts.SlashArts;
 import mods.flammpfeil.slashblade.util.AdvancementHelper;
 import mods.flammpfeil.slashblade.util.TimeValueHelper;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
 import org.jetbrains.annotations.Nullable;
@@ -64,6 +68,21 @@ public class ComboState {
     private final int priority;
     
     private final TreeMap<Integer, Float> rotationKeyframes;
+    
+    /**
+     * 主刀渲染相对于玩家实体与 {@code playeranimator} {@code body} 骨骼的姿态坐标空间（默认 {@link BladePoseSpace#LEGACY}）。
+     */
+    protected final BladePoseSpace poseSpace;
+    
+    /**
+     * 当前动作的实时根骨骼位移（Root Motion）解算配置（默认 {@link RootMotionSettings#DISABLED}）。
+     */
+    protected final RootMotionSettings rootMotion;
+    
+    /**
+     * 是否启用原生左键连招脉冲通道（默认 {@code false}，保持原版左键近战/挖掘行为）。
+     */
+    protected final boolean leftClickCombo;
     
     public ResourceLocation getMotionLoc() {
         return motionLoc;
@@ -143,6 +162,9 @@ public class ComboState {
         this.priority = builder.priority;
         
         this.rotationKeyframes = new TreeMap<>(builder.rotationKeyframes);
+        this.poseSpace = builder.poseSpace;
+        this.rootMotion = builder.rootMotion;
+        this.leftClickCombo = builder.leftClickCombo;
     }
     
     public ResourceLocation getNext(LivingEntity living) {
@@ -174,9 +196,36 @@ public class ComboState {
         return entry != null ? entry.getValue() : 0f;
     }
     
+    /**
+     * 获取当前动作声明的主刀姿态坐标空间。
+     *
+     * @return 主刀姿态坐标空间，默认为 {@link BladePoseSpace#LEGACY}
+     */
+    public BladePoseSpace getPoseSpace() {
+        return this.poseSpace;
+    }
+    
+    /**
+     * 获取当前动作声明的实时根骨骼位移解算配置。
+     *
+     * @return 根位移配置，默认为 {@link RootMotionSettings#DISABLED}
+     */
+    public RootMotionSettings getRootMotion() {
+        return this.rootMotion;
+    }
+    
+    /**
+     * 当前动作（或作为 {@code comboRoot} 的待机根状态）是否启用原生左键连招脉冲通道。
+     *
+     * @return {@code true} 表示接管客户端左键触发并发送服务端 {@code L_CLICK} 连招脉冲
+     */
+    public boolean isLeftClickCombo() {
+        return this.leftClickCombo;
+    }
+    
     static public SlashArts.ArtsType releaseActionQuickCharge(LivingEntity user, Integer elapsed) {
-        var enchLookup = user.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
-        var soulSpeed = enchLookup.getOrThrow(Enchantments.SOUL_SPEED);
+        HolderLookup.RegistryLookup<Enchantment> enchLookup = user.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
+        Holder.Reference<Enchantment> soulSpeed = enchLookup.getOrThrow(Enchantments.SOUL_SPEED);
         int level = EnchantmentHelper.getTagEnchantmentLevel(soulSpeed, user.getMainHandItem());
         if (elapsed <= 3 + level) {
             AdvancementHelper.grantedIf(soulSpeed.value(), user);
@@ -290,6 +339,21 @@ public class ComboState {
         private BiFunction<LivingEntity, Integer, SlashArts.ArtsType> releaseAction;
         
         private final TreeMap<Integer, Float> rotationKeyframes = new TreeMap<>();
+        
+        /**
+         * 主刀姿态坐标空间，默认为 {@link BladePoseSpace#LEGACY} 以兼容现有附属模组动画。
+         */
+        protected BladePoseSpace poseSpace = BladePoseSpace.LEGACY;
+        
+        /**
+         * 实时根骨骼位移配置，默认为 {@link RootMotionSettings#DISABLED}。
+         */
+        protected RootMotionSettings rootMotion = RootMotionSettings.DISABLED;
+        
+        /**
+         * 是否启用原生左键连招脉冲通道，默认 {@code false} 以保持向后兼容。
+         */
+        protected boolean leftClickCombo = false;
         
         private Builder() {
             this.motionLoc = DefaultResources.ExMotionLocation;
@@ -410,6 +474,80 @@ public class ComboState {
         
         public Builder rotationKeyframe(int tick, float yawDegrees) {
             this.rotationKeyframes.put(tick, yawDegrees);
+            return this;
+        }
+        
+        /**
+         * 设置主刀渲染相对于玩家与 {@code playeranimator} 的姿态坐标空间。
+         *
+         * @param poseSpace 姿态坐标空间
+         * @return 构建器自身
+         */
+        public Builder poseSpace(BladePoseSpace poseSpace) {
+            this.poseSpace = poseSpace;
+            return this;
+        }
+        
+        /**
+         * 设置该动作的实时根骨骼位移（Root Motion）配置。
+         *
+         * @param rootMotion 根位移配置对象
+         * @return 构建器自身
+         */
+        public Builder rootMotion(RootMotionSettings rootMotion) {
+            this.rootMotion = rootMotion;
+            return this;
+        }
+        
+        /**
+         * 快捷启用默认水平（前后 + 左右）实时根骨骼位移解算。
+         *
+         * @return 构建器自身
+         */
+        public Builder enableHorizontalRootMotion() {
+            this.rootMotion = RootMotionSettings.horizontal().build();
+            return this;
+        }
+        
+        /**
+         * 快捷启用指定玩家动画 VMD 资源的水平实时根骨骼位移解算。
+         *
+         * @param playerMotionLoc 玩家动画 VMD 资源位置
+         * @return 构建器自身
+         */
+        public Builder enableHorizontalRootMotion(ResourceLocation playerMotionLoc) {
+            this.rootMotion = RootMotionSettings.horizontal().motionLoc(playerMotionLoc).build();
+            return this;
+        }
+        
+        /**
+         * 快捷启用全三维（前后 + 左右 + 上下）实时根骨骼位移解算。
+         *
+         * @return 构建器自身
+         */
+        public Builder enableFull3DRootMotion() {
+            this.rootMotion = RootMotionSettings.full3D().build();
+            return this;
+        }
+        
+        /**
+         * 设置是否启用原生左键连招脉冲通道。
+         *
+         * @param leftClickCombo 是否启用
+         * @return 构建器自身
+         */
+        public Builder leftClickCombo(boolean leftClickCombo) {
+            this.leftClickCombo = leftClickCombo;
+            return this;
+        }
+        
+        /**
+         * 启用原生左键连招脉冲通道（设置在刀的 {@code comboRoot} 上即可让整把刀在挥空、对准方块、对准实体或右键蓄力中统一支持左键连招）。
+         *
+         * @return 构建器自身
+         */
+        public Builder enableLeftClickCombo() {
+            this.leftClickCombo = true;
             return this;
         }
     }
