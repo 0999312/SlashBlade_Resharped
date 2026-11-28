@@ -51,7 +51,7 @@ public final class LeftClickInputHandler {
         if (mc.screen != null || !mc.mouseHandler.isMouseGrabbed()) {
             return;
         }
-        if (mc.options.keyAttack.matchesMouse(event.getButton())) {
+        if (mc.options.keyAttack.isActiveAndMatches(InputConstants.Type.MOUSE.getOrCreate(event.getButton()))) {
             trySendLeftClickCombo(mc);
         }
     }
@@ -65,7 +65,7 @@ public final class LeftClickInputHandler {
         if (mc.screen != null) {
             return;
         }
-        if (mc.options.keyAttack.matches(event.getKey(), event.getScanCode())) {
+        if (mc.options.keyAttack.isActiveAndMatches(InputConstants.getKey(event.getKey(), event.getScanCode()))) {
             trySendLeftClickCombo(mc);
         }
     }

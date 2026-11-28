@@ -133,8 +133,8 @@ public class RootMotionManager {
                     md -> RootMotionTrack.fromMotionData(md, maxFrame),
                     (a, b) -> b
                 ));
-        } catch (IOException | MmdException e) {
-            SlashBlade.LOGGER.warn("Failed to parse root motion VMD {}: {}", vmdLoc, e.getMessage());
+        } catch (IOException | MmdException | RuntimeException e) {
+            SlashBlade.LOGGER.warn("Failed to parse root motion VMD {}: {}", vmdLoc, e.getMessage(), e);
             return Collections.emptyMap();
         }
     }

@@ -151,7 +151,10 @@ public class PlayerAnimationOverrider {
         map.put(ComboStateRegistry.RISING_STAR.getId(), () -> new VmdAnimation(MotionLocation, 2100, 2147, false).setBlendLegs(false));
         
         map.put(ComboStateRegistry.JUDGEMENT_CUT.getId(), () -> new VmdAnimation(MotionLocation, 1900, 1963, false).setBlendLegs(false));
-        map.put(ComboStateRegistry.JUDGEMENT_CUT_SLASH_AIR.getId(), () -> new VmdAnimation(MotionLocation, 1923, 1963, false).setBlendLegs(false));
+        Supplier<IAnimation> defaultSlashAir = () -> new VmdAnimation(MotionLocation, 1923, 1928, false).setBlendLegs(false);
+        Supplier<IAnimation> defaultSheathAir = () -> new VmdAnimation(MotionLocation, 1928, 1963, false).setBlendLegs(false);
+        map.put(ComboStateRegistry.JUDGEMENT_CUT_SLASH_AIR.getId(), defaultSlashAir);
+        map.put(ComboStateRegistry.JUDGEMENT_CUT_SHEATH_AIR.getId(), defaultSheathAir);
         map.put(ComboStateRegistry.JUDGEMENT_CUT_SLASH_JUST.getId(), () -> new VmdAnimation(MotionLocation, 1923, 1963, false).setBlendLegs(false));
         
         map.put(ComboStateRegistry.VOID_SLASH.getId(), () -> new VmdAnimation(MotionLocation, 2200, 2299, false).setBlendLegs(false));
@@ -166,6 +169,11 @@ public class PlayerAnimationOverrider {
         map.put(ComboStateRegistry.JUDGEMENT_CUT_END.getId(), () -> new VmdAnimation(MotionLocation, 1923, 1963, false));
         
         SlashBlade.MOD_EVENT_BUS.post(new PlayerAnimationInitEvent(map));
+        // 旧扩展可能只覆写 AIR 的整段动画；仅撤下未被扩展显式覆写的默认收招。
+        if (map.get(ComboStateRegistry.JUDGEMENT_CUT_SLASH_AIR.getId()) != defaultSlashAir
+            && map.get(ComboStateRegistry.JUDGEMENT_CUT_SHEATH_AIR.getId()) == defaultSheathAir) {
+            map.remove(ComboStateRegistry.JUDGEMENT_CUT_SHEATH_AIR.getId());
+        }
         return map;
     }
     

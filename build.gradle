@@ -228,7 +228,8 @@ publisher {
     setCurseID("1022428")
     setModrinthID("slashblade-resharped")
     setVersionType("release")
-    setChangelog(file('changelog.md').text)
+    // 只发布当前版本段落，避免平台页被全部历史记录淹没。
+    setChangelog(file('changelog.md').getText('UTF-8').split(/\r?\n(?=# )/, 2)[0].trim())
     setVersion("${project.version}")
     setDisplayName("[1.21.1] SlashBlade:Resharped - ${project.version}")
     setGameVersions("1.21.1")

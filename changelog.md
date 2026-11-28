@@ -1,3 +1,20 @@
+# 2.2.2-1.21.1
+
+修复 / Fixed:
+>1. 根运动（Root Motion）循环位移：连续子状态桥接后不再重复补差；同一 tick 内的时间戳校正不再重复消费位移；循环圈数改用原始未取模进度之差计算，时间回退只重基、不重放；客户端首 tick 与 `getElapsedTime` 的 +1 预测下限对齐，避免短循环被重播。
+>2. 晚到会话不再补偿整段历史位移，仅从上一 tick 建立游标。
+>3. VMD 解析增加关键帧数量校验：表情段 23 字节 / 骨骼段 111 字节的记录数必须落在剩余字节可容纳范围内，避免短读与超大数组分配导致崩溃。
+>4. 根运动 VMD 解析额外捕获 `RuntimeException` 并打印完整堆栈，损坏文件不再静默失败。
+>5. 判切（Judgement Cut）空中收招动画：`JUDGEMENT_CUT_SLASH_AIR` 与 `JUDGEMENT_CUT_SHEATH_AIR` 拆分为独立片段；旧扩展仅覆写 AIR 整段动画时自动撤下默认收招片段，保持兼容。
+>6. 左键连招判定改用 `isActiveAndMatches` + `InputConstants`，键位重绑定后左键连招不再失效。
+>
+>1. Root motion looping: no duplicate delta compensation after continuous sub-state bridging; timestamp correction within one tick no longer consumes motion twice; loop cycles now derive from raw (unwrapped) progress delta, and time rollback only rebases instead of replaying; the client first tick aligns with the `getElapsedTime` +1 prediction floor so short loops no longer replay.
+>2. Late-arriving sessions no longer backfill full history; the cursor is established from the previous tick only.
+>3. VMD parsing validates keyframe counts for face (23-byte records) and bone (111-byte records) sections against the remaining byte budget, preventing short reads and oversized array allocations.
+>4. Root motion VMD parsing now catches `RuntimeException` and logs the full stack trace instead of failing silently.
+>5. Judgement Cut air animation split into separate `JUDGEMENT_CUT_SLASH_AIR` and `JUDGEMENT_CUT_SHEATH_AIR` clips; when an older extension overrides only the whole AIR clip, the default sheath clip is withdrawn for compatibility.
+>6. Left-click combo detection now uses `isActiveAndMatches` with `InputConstants`, so combos keep working after key rebinding.
+
 # 2.2.1-1.21.1
 
 Merged PR #218:

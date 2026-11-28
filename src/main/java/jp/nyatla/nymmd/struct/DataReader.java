@@ -72,6 +72,10 @@ public class DataReader {
         }
     }
 
+    public int remaining() {
+        return this._buf.remaining();
+    }
+
     public int readByte() {
         return this._buf.get();
     }

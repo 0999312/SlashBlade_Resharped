@@ -179,11 +179,24 @@ public class MmdVmdMotion_BasicClass {
         return true;
     }
 
+    private static int readKeyFrameCount(DataReader reader, int recordBytes, String section) throws MmdException {
+        if (reader.remaining() < Integer.BYTES) {
+            throw new MmdException("Missing VMD " + section + " keyframe count");
+        }
+        int count = reader.readInt();
+        int remaining = reader.remaining();
+        if (count < 0 || count > remaining / recordBytes) {
+            throw new MmdException("Invalid VMD " + section + " keyframe count: " + count
+                + " (" + remaining + " bytes remaining)");
+        }
+        return count;
+    }
+
     private static FaceData[] createFaceDataList(DataReader i_reader, float[] o_max_frame) throws MmdException {
         // -----------------------------------------------------
         // 表情のキーフレーム数を取得
         Vector<FaceData> result = new Vector<FaceData>();
-        int ulNumFaceKeyFrames = i_reader.readInt();
+        int ulNumFaceKeyFrames = readKeyFrameCount(i_reader, 23, "face");
 
         // 規定フレーム数分表情を読み込み
         VMD_Face[] tmp_vmd_face = new VMD_Face[ulNumFaceKeyFrames];
@@ -251,7 +264,7 @@ public class MmdVmdMotion_BasicClass {
     private static MotionData[] createMotionDataList(DataReader i_reader, float[] o_max_frame) throws MmdException {
         Vector<MotionData> result = new Vector<MotionData>();
         // まずはモーションデータ中のボーンごとのキーフレーム数をカウント
-        final int ulNumBoneKeyFrames = i_reader.readInt();
+        final int ulNumBoneKeyFrames = readKeyFrameCount(i_reader, 111, "bone");
 
         // ボーンを指定数読み込み
         VMD_Motion[] tmp_vmd_motion = new VMD_Motion[ulNumBoneKeyFrames];

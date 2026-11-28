@@ -68,6 +68,9 @@ public class RootMotionApplier {
         protected double visualOriginFrame = Double.NaN;
         protected double prevSampledFrame = Double.NaN;
         protected double lastSampledFrame = Double.NaN;
+        // 当前片段已消费的未取模进度；与视觉绝对帧分开，避免丢失完整循环。
+        protected double lastRawFrame = Double.NaN;
+        protected long rawActionTime = Long.MIN_VALUE;
         protected float lockedYaw = 0.0F;
         protected long lastAppliedGameTime = Long.MIN_VALUE;
     }
@@ -160,6 +163,8 @@ public class RootMotionApplier {
                 ? Math.max(initFrame, Math.min(session.lastSampledFrame, initFrame + maxStepFrames))
                 : initFrame;
             session.lastSampledFrame = session.prevSampledFrame;
+            session.lastRawFrame = 0.0D;
+            session.rawActionTime = event.getActionTime();
             session.lastAppliedGameTime = Long.MIN_VALUE;
         }
         if (!continuousSubState) {
@@ -265,8 +270,9 @@ public class RootMotionApplier {
         Map<LivingEntity, SessionState> sessions = this.getSessionMap(entity);
         SessionState session = sessions.computeIfAbsent(entity, k -> new SessionState());
         if (session.lastAppliedGameTime == gameTime
-            && Objects.equals(session.comboId, comboId)
-            && session.actionTime == actionTime) {
+            && Objects.equals(session.comboId, comboId)) {
+            // 同 tick 的时间戳校正也不能再次消费；rawActionTime 留待下一 tick 重基。
+            session.actionTime = actionTime;
             return;
         }
         
@@ -277,7 +283,9 @@ public class RootMotionApplier {
             return;
         }
         
-        if (!Objects.equals(session.comboId, comboId) || session.actionTime != actionTime || Double.isNaN(session.lastSampledFrame)) {
+        if (!Objects.equals(session.comboId, comboId)
+            || Double.isNaN(session.lastSampledFrame)
+            || Double.isNaN(session.lastRawFrame)) {
             ResourceLocation newTrackLoc = settings.motionLoc() != null ? settings.motionLoc() : combo.getMotionLoc();
             double maxStepFrames = Math.max(2.5D, 2.25D * 1.5D * Math.max(0.5D, combo.getSpeed()));
             boolean continuousSubState = isContinuousSubState(session, newTrackLoc, startFrame, maxStepFrames);
@@ -298,24 +306,42 @@ public class RootMotionApplier {
             }
             session.prevSampledFrame = bridgePrev;
             session.lastSampledFrame = bridgePrev;
+            // tick 首次发现晚到会话仅从上一 tick 建立游标，不补偿整段历史。
+            session.lastRawFrame = TimeValueHelper.getFramesFromTicks(prevTicks);
+            session.rawActionTime = actionTime;
+        } else if (session.rawActionTime != actionTime) {
+            // 同片段 actionTime 校正：在新时间轴上定位上次消费时刻，而非从 0 重放。
+            double unappliedTicks = session.lastAppliedGameTime == Long.MIN_VALUE
+                ? 1.0D
+                : Math.max(0.0D, (double) gameTime - session.lastAppliedGameTime);
+            // 与 getElapsedTime 的客户端 +1 预测下限一致，时间戳晚到时也不重播已消费的短循环。
+            double rebasedTicks = Math.max(isClient ? 1.0D : 0.0D, elapsedTicks - unappliedTicks) * (double) combo.getSpeed();
+            session.lastRawFrame = TimeValueHelper.getFramesFromTicks(rebasedTicks);
+            session.rawActionTime = actionTime;
+            session.actionTime = actionTime;
         }
         
         double currAnimTicks = Math.max(0.0D, elapsedTicks) * (double) combo.getSpeed();
+        double currRawFrame = TimeValueHelper.getFramesFromTicks(currAnimTicks);
         double targetFrame = resolveSampleFrame(startFrame, clipSpanFrames, track.getMaxVmdFrame(), currAnimTicks, combo.getLoop());
         double prevFrame = session.lastSampledFrame;
+        // 时间回退只重基，不把旧圈数解释成待补偿的循环。
+        double prevRawFrame = Math.min(session.lastRawFrame, currRawFrame);
         
         session.prevSampledFrame = prevFrame;
         session.lastSampledFrame = targetFrame;
+        session.lastRawFrame = currRawFrame;
         session.lastAppliedGameTime = gameTime;
         
-        Vec3 localDelta;
-        if (combo.getLoop() && targetFrame < prevFrame) {
-            double loopEnd = Math.min(startFrame + clipSpanFrames, track.getMaxVmdFrame());
-            Vec3 part1 = track.sampleLocalBlockDelta(prevFrame, loopEnd, settings);
-            Vec3 part2 = track.sampleLocalBlockDelta(startFrame, targetFrame, settings);
-            localDelta = part1.add(part2);
-        } else {
-            localDelta = track.sampleLocalBlockDelta(prevFrame, targetFrame, settings);
+        // 实际 prevFrame → targetFrame 已含一次连续子状态桥接，不能再重复补差。
+        Vec3 localDelta = track.sampleLocalBlockDelta(prevFrame, targetFrame, settings);
+        if (combo.getLoop()) {
+            double cycles = Math.floor(currRawFrame / clipSpanFrames) - Math.floor(prevRawFrame / clipSpanFrames);
+            if (cycles > 0.0D) {
+                double loopEnd = Math.min(startFrame + clipSpanFrames, track.getMaxVmdFrame());
+                Vec3 cycleDelta = track.sampleLocalBlockDelta(startFrame, loopEnd, settings);
+                localDelta = cycleDelta.scale(cycles).add(localDelta);
+            }
         }
         
         if (localDelta.lengthSqr() <= 1.0e-10D) {
