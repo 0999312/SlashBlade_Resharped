@@ -15,7 +15,6 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
@@ -95,7 +94,6 @@ public class BladeFirstPersonRender {
         }
 
         float partialTicks = mc.getPartialTick();
-        float yaw = Mth.lerp(partialTicks, player.yRotO, player.getYRot());
 
         Vec3 offset = resolveFirstPersonOffset(state);
 
@@ -104,17 +102,18 @@ public class BladeFirstPersonRender {
             me.pose().identity();
             me.normal().identity();
 
-            // 跟随玩家朝向，避免转身时刀贴在脸上
-            matrixStack.mulPose(Axis.YP.rotationDegrees(180F - yaw));
-
-            // 1.20.1 的相机空间里刀柄基准点在 z=-0.5，偏移叠加在它之上
+            // 1.20.1 的第一人称手部渲染本来就在相机空间里做
+            // （GameRenderer#renderItemInHand 先 poseStack.setIdentity()，不像 1.21.1 那样
+            //  又 mulPose(cameraRot.invert()) 回到世界朝向），所以这里不能按玩家朝向旋转：
+            // 照搬 1.21.1 的 Axis.YP.rotationDegrees(180F - yaw) 会让整把刀绕相机原点甩出去。
+            // 刀柄基准点在 z=-0.5，刀自己的第一人称偏移叠加在它之上。
             matrixStack.translate(offset.x, offset.y, offset.z - 0.5F);
 
             matrixStack.mulPose(Axis.ZP.rotationDegrees(180.0f));
             matrixStack.scale(1.2F, 1.0F, 1.0F);
 
-            // no sync pitch：与第一人称视角同步时限制抬头/低头的翻转范围
-            matrixStack.mulPose(Axis.XP.rotationDegrees(-Mth.clamp(player.getXRot(), -60F, 10F)));
+            // no sync pitch
+            matrixStack.mulPose(Axis.XP.rotationDegrees(-player.getXRot()));
 
             layer.render(matrixStack, bufferIn, combinedLightIn, player, 0, 0, partialTicks, 0, 0, 0);
         }

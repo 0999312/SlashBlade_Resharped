@@ -1,3 +1,31 @@
+# 1.20.1-1.9.67
+
+本次为 1.9.66 回迁版本的修复更新，重点是锁定崩溃、第一人称渲染与连招抬升。
+
+新增 / Added:
+>1. 连招状态广播携带动作时间戳，客户端动画与根运动会话不再瞬间过期；网络协议版本升至 2。
+2. 连招点击动作在客户端同步预测执行，抬升类动作（上挑斩、跃升斩）重新有位移。
+3. 幻影剑的锁定目标增加有效性校验（存活、同维度、40 格内、可攻击），过期锁定不再把剑引向错误方向。
+4. 开发环境依赖改为 CurseForge 上公开可拉取的 Accelerated Rendering 1.0.10.1。
+
+>1. Combo state broadcasts now carry the action timestamp, so client animation and root-motion sessions no longer expire instantly; network protocol bumped to 2.
+2. Combo click actions are now predicted on the client, restoring the movement of rising attacks (upper slash, rising star).
+3. Summoned swords validate the locked target (alive, same dimension, within 40 blocks, attackable) before homing on it.
+4. The dev dependency now uses the publicly fetchable Accelerated Rendering 1.0.10.1 from CurseForge.
+
+修复 / Fixed:
+>1. 潜行锁定视角时的每帧空指针崩溃（`getCapability().map()` 在目标为空时抛 `Optional.of(null)`）。
+2. 第一人称渲染错位：1.20.1 的手部姿态已是相机空间，去掉多余的朝向旋转后刀回到手边。
+3. 动画初始化时通过 `FMLJavaModLoadingContext` 投递模组总线事件的空指针，`playeranimator` 动画注入恢复正常。
+4. 五个物品模型的 `overrides` 使用了非法字符串谓词，导致模型加载失败（与原版一致的修复方式：直接移除）。
+5. 幻影剑目标点与生成点重合时方向退化为零向量。
+
+>1. Fixed a per-frame null-pointer crash when holding a blade while sneaking to lock on (`getCapability().map()` throwing `Optional.of(null)` on an empty target).
+2. Fixed first-person blade misalignment: 1.20.1 already renders the hand in camera space, so the extra yaw rotation was removed.
+3. Fixed the null-pointer when posting mod-bus events through `FMLJavaModLoadingContext` during animation init, restoring `playeranimator` injection.
+4. Fixed five item models failing to load because their `overrides` used a non-numeric string predicate.
+5. Fixed summoned swords degenerating to a zero vector when the target coincides with the spawn point.
+
 # 1.20.1-1.9.66
 
 本次将 1.21.1 分支的功能整体回迁至 1.20.1（Forge 47.4.0 + Capability 体系），并保留 1.20.1 独有的突破动画配方展示。

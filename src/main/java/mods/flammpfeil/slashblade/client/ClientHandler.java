@@ -38,7 +38,6 @@ import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
-import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.registries.ForgeRegistries;
 import org.apache.logging.log4j.util.LoaderUtil;
 
@@ -52,10 +51,10 @@ public class ClientHandler {
 
     @SubscribeEvent
     public static void doClientStuff(final FMLClientSetupEvent event) {
-        // 1.20.1 没有 SlashBlade.MOD_EVENT_BUS，扩展注入点走模组总线的 post
+        // 走构造期缓存的模组总线（等价 1.21.1 的 SlashBlade.MOD_EVENT_BUS），避免运行期取不到 context
         // 必须在建渲染层之前投递，否则 LayerMainBlade#initAsMainLayer 会拿到空注册表
-        FMLJavaModLoadingContext.get().getModEventBus().post(new LayerSlashBladeInitEvent());
-        FMLJavaModLoadingContext.get().getModEventBus().post(new SlashEffectRenderConsumerInitEvent());
+        SlashBlade.getModBus().post(new LayerSlashBladeInitEvent());
+        SlashBlade.getModBus().post(new SlashEffectRenderConsumerInitEvent());
 
         MinecraftForge.EVENT_BUS.register(BladeModelManager.getInstance());
         MinecraftForge.EVENT_BUS.register(BladeMotionManager.getInstance());

@@ -359,9 +359,13 @@ public interface ISlashBladeState extends INBTSerializable<CompoundTag> {
         int id = getTargetEntityId();
         if (id < 0) {
             return null;
-        } else {
-            return world.getEntity(id);
         }
+        Entity entity = world.getEntity(id);
+        // issue #213: 实体 id 会随存档重登失效或被复用, 失效目标一律视为无锁定
+        if (entity == null || entity.isRemoved() || !entity.isAlive()) {
+            return null;
+        }
+        return entity;
     }
 
     default void setTargetEntityId(Entity target) {
@@ -587,8 +591,13 @@ public interface ISlashBladeState extends INBTSerializable<CompoundTag> {
     }
 
     /**
-     * 应用连招序列切换：仅在服务端生效，发布 {@link BladeMotionEvent}，写入连招与动作起始时间，
+     * 应用连招序列切换：发布 {@link BladeMotionEvent}，写入连招与动作起始时间，
      * 并清除实体上的时间线游标以让新动作的时间线从头播放。
+     * <p>
+     * 两侧都会执行：1.20.1 的玩家位置由客户端权威上报，若只在服务端执行点击动作，
+     * 抬升/上挑等自带位移的招式会被客户端移动包立刻拉回（表现为「不跳起」）。
+     * 服务端仍通过 {@code MotionBroadcastMessage} 把定案结果广播回客户端，
+     * 客户端本地预测只影响手感，异常状态会被广播覆盖。
      *
      * @param entity     持刀实体
      * @param loc        目标连招 ID，{@code null} 表示不切换
@@ -596,7 +605,7 @@ public interface ISlashBladeState extends INBTSerializable<CompoundTag> {
      * @return 是否实际发生了切换
      */
     private boolean applyComboSeq(LivingEntity entity, @Nullable ResourceLocation loc, long actionTime) {
-        if (loc == null || entity.level().isClientSide) {
+        if (loc == null) {
             return false;
         }
         BladeMotionEvent event = new BladeMotionEvent(entity, loc, actionTime);

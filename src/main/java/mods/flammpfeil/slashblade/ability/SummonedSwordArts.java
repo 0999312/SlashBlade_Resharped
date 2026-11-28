@@ -140,7 +140,12 @@ public class SummonedSwordArts {
                         .add(VectorHelper.getVectorForRotation(0.0f, sender.getViewYRot(0) + 90).scale(sided ? 1 : -1));
                 ss.setPos(pos.x, pos.y, pos.z);
                 ss.setDamage(powerLevel);
-                Vec3 dir = targetPos.subtract(pos).normalize();
+                // 目标点与生成点几乎重合时 normalize() 会退化成零向量(幻影剑悬停), 此处回落到视线方向
+                Vec3 toTarget = targetPos.subtract(pos);
+                Vec3 dir = toTarget.lengthSqr() < 1.0E-6D ? sender.getLookAngle() : toTarget.normalize();
+                if (dir.lengthSqr() < 1.0E-6D) {
+                    dir = sender.getLookAngle();
+                }
                 ss.shoot(dir.x, dir.y, dir.z, 3.0f, 0.0f);
                 // ss.setDamage(counter);
                 ss.setOwner(sender);
@@ -154,7 +159,14 @@ public class SummonedSwordArts {
     }
 
     public Optional<Entity> findTarget(ServerPlayer sender, @Nullable Entity lockedT) {
-        return Stream.of(Optional.ofNullable(lockedT),
+        // 锁定瞄准: 只有锁定目标依然有效时才优先采用, 否则回落到准心。
+        // issue #213: 刀上持久化的 TargetEntity id 在重登 / 换维度 / 实体 id 复用后会解析到别的实体,
+        // 幻影剑因此朝任意大角度飞出。这里复用锁定判定本身的条件(存活 + 同维度 + 40 格内 + 可攻击)兜底。
+        if (lockedT instanceof LivingEntity living && living.isAlive() && !living.isRemoved()
+                && living.level() == sender.level() && TargetSelector.lockon.test(sender, living)) {
+            return Optional.of(lockedT);
+        }
+        return Stream.of(Optional.<Entity>empty(),
                         RayTraceHelper
                                 .rayTrace(sender.level(), sender, sender.getEyePosition(1.0f), sender.getLookAngle(),
                                         12, 12, (e) -> true)

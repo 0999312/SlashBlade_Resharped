@@ -1,5 +1,6 @@
 package mods.flammpfeil.slashblade.ability;
 
+import mods.flammpfeil.slashblade.capability.slashblade.ISlashBladeState;
 import mods.flammpfeil.slashblade.item.ItemSlashBlade;
 import mods.flammpfeil.slashblade.registry.ComboStateRegistry;
 import mods.flammpfeil.slashblade.registry.combo.ComboState;
@@ -48,8 +49,12 @@ public class ArrowReflector {
                     break;
                 }
 
-                Entity target = stack.getCapability(ItemSlashBlade.BLADESTATE)
-                        .map(s -> s.getTargetEntity(living.level())).orElse(null);
+                // LazyOptional.map 内部是 Optional.of(...)，mapper 返回 null 会 NPE（无锁定目标时 getTargetEntity 就是 null）
+                Entity target = null;
+                ISlashBladeState bladeState = stack.getCapability(ItemSlashBlade.BLADESTATE).orElse(null);
+                if (bladeState != null) {
+                    target = bladeState.getTargetEntity(living.level());
+                }
                 // 反射方向：由箭矢指向目标（或玩家视线前方 10 格的点），1.21.1 修正了反向相减的问题
                 if (target != null) {
                     dir = target.getEyePosition(1.0f).subtract(arrow.position()).normalize();

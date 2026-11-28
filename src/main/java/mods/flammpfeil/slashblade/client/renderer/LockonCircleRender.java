@@ -93,8 +93,13 @@ public class LockonCircleRender {
             return;
         }
 
-        Entity target = stack.getCapability(ItemSlashBlade.BLADESTATE)
-                .map(s -> s.getTargetEntity(player.level())).orElse(null);
+        // 注意：Forge 的 LazyOptional.map 内部是 Optional.of(...)，mapper 返回 null 会直接 NPE
+        // （getTargetEntity 在没有锁定目标时就是 null），所以这里必须先取 state 再判空。
+        Entity target = null;
+        ISlashBladeState bladeState = stack.getCapability(ItemSlashBlade.BLADESTATE).orElse(null);
+        if (bladeState != null) {
+            target = bladeState.getTargetEntity(player.level());
+        }
 
         if (target == null || !target.isAlive()) {
             cachedLockOnTarget = null;

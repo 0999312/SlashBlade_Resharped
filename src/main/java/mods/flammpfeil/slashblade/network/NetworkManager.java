@@ -7,7 +7,8 @@ import net.minecraftforge.network.simple.SimpleChannel;
 
 public class NetworkManager {
 
-    private static final String PROTOCOL_VERSION = "1";
+    /** 2: MotionBroadcastMessage 增加 actionTime 字段，与 1.9.66 的线格式不兼容。 */
+    private static final String PROTOCOL_VERSION = "2";
 
     public static final SimpleChannel INSTANCE = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(SlashBlade.MODID, "main"), () -> PROTOCOL_VERSION, PROTOCOL_VERSION::equals,

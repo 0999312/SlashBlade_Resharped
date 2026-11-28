@@ -30,9 +30,8 @@ public class BladeMotionEventBroadcaster {
             return;
         }
 
-        MotionBroadcastMessage msg = new MotionBroadcastMessage();
-        msg.playerId = sp.getUUID();
-        msg.combo = event.getCombo().toString();
+        MotionBroadcastMessage msg = new MotionBroadcastMessage(sp.getUUID(), event.getCombo().toString(),
+                event.getActionTime());
 
         // if(msg.combo == Extra.EX_JUDGEMENT_CUT.getName())
         {

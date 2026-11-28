@@ -121,7 +121,19 @@ dependencies {
 
     compileOnly           "org.projectlombok:lombok:1.18.38"
     annotationProcessor   "org.projectlombok:lombok:1.18.38"
-    implementation fg.deobf("curse.maven:accelerated-rendering-1314021:8448250")
+    // Accelerated Rendering（实体渲染加速，仅 mixin 兼容层依赖，不随 jar 发布）
+    // 用 CF 上的 1.0.10.1-1.20.1-alpha（fileId 8179092）：这是 1.20.1 线上仍可拉取的、
+    // 且 dev 环境能启动的最新版本。1.0.11 起 acceleratedrendering.feature.text.mixins.json 新增了
+    // FormattedText$2Mixin / FormattedText$3Mixin，用 @Shadow 引用匿名类的捕获变量合成字段：
+    // jar 内是 SRG 名 f_130783_，fg.deobf 后变 MCP 名 val$text，而 official 映射的工作区 MC 里
+    // 该字段叫 val$p_130776_，attach 失败 → 开游戏即 FATAL（1.0.11 / 1.0.12 / 1.0.13 / 1.0.15 / 1.0.16
+    // 全部如此，refmap 里只有类映射没有字段条目，无从修正）。1.0.10.1 的 text 配置只剩
+    // BakedGlyphEffectMixin / BakedGlyphMixin，不碰合成字段，因此 dev 可以正常启动。
+    // 我们 mixin 用到的 API（IAcceleratedRenderer / IAcceleratedVertexConsumer / VertexConsumerExtension /
+    // CulledMeshCollector / IMesh / MeshType / AcceleratedEntityRenderingFeature）在 1.0.10.1 与 1.0.16 间
+    // javap 逐方法一致（仅 MeshType.getVertexCount() 由 int 变 long，未被使用），所以本构建在装 1.0.16 的
+    // 玩家端同样可用。生产环境按 SRG 名解析，玩家无论装哪个 1.0.x 都不受 dev 那组 text mixin 影响。
+    implementation fg.deobf("curse.maven:accelerated-rendering-1314021:8179092")
 
     implementation fg.deobf("dev.kosmx.player-anim:player-animation-lib-forge:${project.player_anim}")
 

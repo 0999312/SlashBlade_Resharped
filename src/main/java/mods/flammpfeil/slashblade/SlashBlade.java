@@ -56,9 +56,26 @@ public class SlashBlade {
     // Directly reference a log4j logger.
     public static final Logger LOGGER = LogManager.getLogger();
 
+    /**
+     * 模组事件总线缓存。
+     * <p>
+     * {@code FMLJavaModLoadingContext.get()} 只在模组构造/加载阶段有效，游戏运行期（例如渲染线程里
+     * 触发连招动画时）会返回 {@code null}，直接调用会 NPE。这里在构造期把它存下来供全局使用，
+     * 语义等价于 1.21.1 的 {@code SlashBlade.MOD_EVENT_BUS}。
+     */
+    private static IEventBus modBus = null;
+
+    /**
+     * @return 模组事件总线；早于 {@link SlashBlade} 构造时调用会得到 {@code null}。
+     */
+    public static IEventBus getModBus() {
+        return modBus;
+    }
+
     public SlashBlade() {
         // Register the setup method for modloading
         IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
+        modBus = modEventBus;
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, SlashBladeConfig.COMMON_CONFIG);
 
         modEventBus.addListener(this::setup);

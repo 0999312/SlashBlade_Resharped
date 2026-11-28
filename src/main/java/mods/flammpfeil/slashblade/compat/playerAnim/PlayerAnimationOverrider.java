@@ -15,9 +15,9 @@ import mods.flammpfeil.slashblade.registry.combo.motion.RootMotionSettings;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 
 import javax.annotation.Nullable;
 import java.util.Map;
@@ -174,8 +174,12 @@ public class PlayerAnimationOverrider {
         map.put(ComboStateRegistry.JUDGEMENT_CUT_END.getId(), () -> new VmdAnimation(MotionLocation, 1923, 1963, false));
 
         // 扩展注入点：与 1.21.1 对齐，允许扩展在默认动画表构建完成后追加/覆盖自己的连招动画。
-        // 1.20.1 没有 SlashBlade.MOD_EVENT_BUS 静态字段，走 FMLJavaModLoadingContext 取模组总线。
-        FMLJavaModLoadingContext.get().getModEventBus().post(new PlayerAnimationInitEvent(map));
+        // 注意本方法在游戏运行期（连招动画开始事件里）被调用，此时 FMLJavaModLoadingContext.get() 已是 null，
+        // 必须用构造期缓存的模组总线（等价 1.21.1 的 SlashBlade.MOD_EVENT_BUS）。
+        IEventBus modBus = SlashBlade.getModBus();
+        if (modBus != null) {
+            modBus.post(new PlayerAnimationInitEvent(map));
+        }
 
         return map;
     }
