@@ -4,6 +4,8 @@ import mods.flammpfeil.slashblade.capability.concentrationrank.CapabilityConcent
 import mods.flammpfeil.slashblade.capability.concentrationrank.IConcentrationRank;
 import mods.flammpfeil.slashblade.capability.slashblade.BladeStateAccess;
 import mods.flammpfeil.slashblade.capability.slashblade.ISlashBladeState;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
@@ -21,6 +23,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.phys.Vec3;
@@ -29,12 +32,18 @@ import net.neoforged.neoforge.entity.PartEntity;
 import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.entity.player.CriticalHitEvent;
 
+import javax.annotation.Nullable;
+
 import static mods.flammpfeil.slashblade.SlashBladeConfig.REFINE_DAMAGE_MULTIPLIER;
 import static mods.flammpfeil.slashblade.SlashBladeConfig.SLASHBLADE_DAMAGE_MULTIPLIER;
 import static mods.flammpfeil.slashblade.util.AttackManager.getSlashBladeDamageScale;
 
 public class AttackHelper {
     public static void attack(LivingEntity attacker, Entity target, float comboRatio) {
+        attack(attacker, target, comboRatio, null);
+    }
+    
+    public static void attack(LivingEntity attacker, Entity target, float comboRatio, @Nullable DamageSource customDamageSource) {
         // 触发Forge事件，以兼容其他模组
         if (attacker instanceof Player player && !CommonHooks.onPlayerAttackTarget(player, target)) {
             return;
@@ -57,19 +66,21 @@ public class AttackHelper {
         
         Vec3 originalMotion = target.getDeltaMovement();
         
-        DamageSource damageSource;
-        if (attacker instanceof Player player) {
-            damageSource = attacker.damageSources().playerAttack(player);
-        } else {
-            damageSource = attacker.damageSources().mobAttack(attacker);
+        DamageSource damageSource = customDamageSource;
+        if (damageSource == null) {
+            if (attacker instanceof Player player) {
+                damageSource = attacker.damageSources().playerAttack(player);
+            } else {
+                damageSource = attacker.damageSources().mobAttack(attacker);
+            }
         }
-
+        
         if (attacker.level() instanceof ServerLevel serverLevel) {
             // 用去基础面板计算而不是最终伤害去计算
             baseDamage += EnchantmentHelper.modifyDamage(serverLevel, attacker.getMainHandItem(), target, damageSource,
-		            (float) attacker.getAttributeValue(Attributes.ATTACK_DAMAGE)) - attacker.getAttributeValue(Attributes.ATTACK_DAMAGE);
+                (float) attacker.getAttributeValue(Attributes.ATTACK_DAMAGE)) - attacker.getAttributeValue(Attributes.ATTACK_DAMAGE);
         }
-
+        
         boolean damageSuccess = target.hurt(damageSource, (float) baseDamage);
         
         if (damageSuccess) {
@@ -137,8 +148,8 @@ public class AttackHelper {
      */
     public static float calculateKnockback(LivingEntity attacker) {
         float knockback = (float) attacker.getAttributeValue(Attributes.ATTACK_KNOCKBACK);
-        var enchLookup2 = attacker.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
-        var knockbackHolder = enchLookup2.getOrThrow(Enchantments.KNOCKBACK);
+        HolderLookup.RegistryLookup<Enchantment> enchLookup2 = attacker.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
+        Holder.Reference<Enchantment> knockbackHolder = enchLookup2.getOrThrow(Enchantments.KNOCKBACK);
         knockback += EnchantmentHelper.getTagEnchantmentLevel(knockbackHolder, attacker.getMainHandItem());
         if (attacker.isSprinting()) {
             attacker.level().playSound(null, attacker.getX(), attacker.getY(), attacker.getZ(), SoundEvents.PLAYER_ATTACK_KNOCKBACK, attacker.getSoundSource(), 1.0F, 1.0F);
@@ -175,7 +186,7 @@ public class AttackHelper {
     public static FireAspectResult handleFireAspect(LivingEntity attacker, Entity target) {
         float preAttackHealth = 0.0F;
         boolean shouldSetFire = false;
-        var enchLookup3 = attacker.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
+        HolderLookup.RegistryLookup<Enchantment> enchLookup3 = attacker.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
         int fireAspectLevel = EnchantmentHelper.getTagEnchantmentLevel(enchLookup3.getOrThrow(Enchantments.FIRE_ASPECT), attacker.getMainHandItem());
         if (target instanceof LivingEntity living) {
             preAttackHealth = living.getHealth();

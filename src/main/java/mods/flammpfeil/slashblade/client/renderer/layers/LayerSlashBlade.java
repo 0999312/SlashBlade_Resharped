@@ -20,6 +20,7 @@ import mods.flammpfeil.slashblade.event.client.LayerSlashBladeRegistry;
 import mods.flammpfeil.slashblade.event.client.UserPoseOverrider;
 import mods.flammpfeil.slashblade.init.DefaultResources;
 import mods.flammpfeil.slashblade.registry.ComboStateRegistry;
+import mods.flammpfeil.slashblade.registry.combo.BladePoseSpace;
 import mods.flammpfeil.slashblade.registry.combo.ComboState;
 import mods.flammpfeil.slashblade.util.TimeValueHelper;
 import net.minecraft.client.CameraType;
@@ -74,7 +75,7 @@ public abstract class LayerSlashBlade<T extends LivingEntity, M extends EntityMo
     public static final Quaternionf CARRY_ROTATION_RNINJA =
         new Quaternionf().rotateZYX(-1.047198F, 0, 0);
     
-    private static final Map<CarryType, CarryTypeRenderAction> CARRY_TYPE_RENDER_ACTION_MAP = new HashMap<>();
+    public static final Map<CarryType, CarryTypeRenderAction> CARRY_TYPE_RENDER_ACTION_MAP = new HashMap<>();
     
     protected static final String BLADE_LUMINOUS = "blade_luminous";
     protected static final String BLADE_DAMAGED_LUMINOUS = "blade_damaged_luminous";
@@ -252,7 +253,10 @@ public abstract class LayerSlashBlade<T extends LivingEntity, M extends EntityMo
             ComboState combo = Objects.requireNonNullElse(
                 ComboStateRegistry.REGISTRY.get(comboStateTicks.getValue()),
                 ComboStateRegistry.NONE.get());
-            double time = TimeValueHelper.getMSecFromTicks(comboStateTicks.getKey() + partialTicks);
+            float renderElapsedTicks = entity.level().isClientSide
+                ? Math.max(0.0F, comboStateTicks.getKey() - 1 + partialTicks)
+                : (comboStateTicks.getKey() + partialTicks);
+            double time = TimeValueHelper.getMSecFromTicks(renderElapsedTicks);
             if (combo == ComboStateRegistry.NONE.get()) {
                 combo = ComboStateRegistry.REGISTRY.get(s.getComboRoot()) != null
                     ? ComboStateRegistry.REGISTRY.get(s.getComboRoot())
@@ -295,22 +299,72 @@ public abstract class LayerSlashBlade<T extends LivingEntity, M extends EntityMo
     
     protected abstract double getMaxSeconds(ComboState combo);
     
+    /**
+     * {@code LivingEntityRenderer.scale} 对玩家模型施加的标准统一缩放系数（{@code 15 / 16 = 0.9375}）。
+     */
+    protected static final float PLAYER_RENDER_SCALE = 0.9375F;
+    
+    /**
+     * {@code LivingEntityRenderer.setupRotations / render} 在进入渲染层前施加的模型原点纵向偏移。
+     */
+    protected static final float PLAYER_MODEL_Y_OFFSET = 1.501F;
+    
+    /**
+     * {@code playeranimator} {@code PlayerRendererMixin} 旋转枢轴（世界向上 {@code 0.7}）映射至模型层空间的 Y 坐标。
+     */
+    protected static final float PA_BODY_PIVOT_IN_MODEL_Y = PLAYER_MODEL_Y_OFFSET - (0.7F / PLAYER_RENDER_SCALE);
+    
     public void setUserPose(PoseStack matrixStack, T entity, float partialTicks) {
-        this.setUserPose(matrixStack, entity, partialTicks, null);
+        this.setUserPose(matrixStack, entity, partialTicks, null, BladePoseSpace.LEGACY);
     }
     
     public void setUserPose(PoseStack matrixStack, T entity, float partialTicks, @Nullable ISlashBladeState state) {
+        this.setUserPose(matrixStack, entity, partialTicks, state, BladePoseSpace.LEGACY);
+    }
+    
+    /**
+     * 按目标动作声明的 {@link BladePoseSpace} 处理玩家身体动画与主刀渲染矩阵的坐标空间衔接。
+     *
+     * @param matrixStack  当前渲染矩阵栈
+     * @param entity       持刀实体
+     * @param partialTicks 当前帧插值进度（未乘动作倍速的真实 {@code [0, 1]} 帧内偏置）
+     * @param state        拔刀剑状态，可为 {@code null}
+     * @param poseSpace    目标动作声明的主刀姿态坐标空间
+     */
+    public void setUserPose(
+        PoseStack matrixStack,
+        T entity,
+        float partialTicks,
+        @Nullable ISlashBladeState state,
+        BladePoseSpace poseSpace
+    ) {
         if (ModList.get().isLoaded("playeranimator") && entity instanceof AbstractClientPlayer) {
             AnimationApplier animationPlayer = ((IAnimatedPlayer) entity).playerAnimator_getAnimation();
             animationPlayer.setTickDelta(partialTicks);
             if (animationPlayer.isActive()) {
+                if (poseSpace == BladePoseSpace.PLAYER_BODY) {
+                    return;
+                }
                 Vec3f vec3d = animationPlayer.get3DTransform("body", TransformType.POSITION, Vec3f.ZERO);
-                matrixStack.translate(-vec3d.getX(), (vec3d.getY() + 0.7), -vec3d.getZ());
                 Vec3f vec3f = animationPlayer.get3DTransform("body", TransformType.ROTATION, Vec3f.ZERO);
-                matrixStack.mulPose(Axis.ZP.rotation(vec3f.getZ()));
-                matrixStack.mulPose(Axis.YP.rotation(vec3f.getY()));
-                matrixStack.mulPose(Axis.XP.rotation(vec3f.getX()));
-                matrixStack.translate(0, -0.7d, 0);
+                if (poseSpace == BladePoseSpace.ENTITY_ROOT) {
+                    matrixStack.translate(0.0F, PA_BODY_PIVOT_IN_MODEL_Y, 0.0F);
+                    matrixStack.mulPose(Axis.XP.rotation(vec3f.getX()));
+                    matrixStack.mulPose(Axis.YP.rotation(vec3f.getY()));
+                    matrixStack.mulPose(Axis.ZP.rotation(-vec3f.getZ()));
+                    matrixStack.translate(
+                        vec3d.getX() / PLAYER_RENDER_SCALE,
+                        vec3d.getY() / PLAYER_RENDER_SCALE,
+                        -vec3d.getZ() / PLAYER_RENDER_SCALE
+                    );
+                    matrixStack.translate(0.0F, -PA_BODY_PIVOT_IN_MODEL_Y, 0.0F);
+                } else {
+                    matrixStack.translate(-vec3d.getX(), (vec3d.getY() + 0.7), -vec3d.getZ());
+                    matrixStack.mulPose(Axis.ZP.rotation(vec3f.getZ()));
+                    matrixStack.mulPose(Axis.YP.rotation(vec3f.getY()));
+                    matrixStack.mulPose(Axis.XP.rotation(vec3f.getX()));
+                    matrixStack.translate(0, -0.7d, 0);
+                }
                 return;
             }
         }

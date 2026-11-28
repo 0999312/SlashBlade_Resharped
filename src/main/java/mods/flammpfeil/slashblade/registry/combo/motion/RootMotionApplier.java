@@ -1,0 +1,417 @@
+package mods.flammpfeil.slashblade.registry.combo.motion;
+
+import mods.flammpfeil.slashblade.capability.slashblade.BladeStateAccess;
+import mods.flammpfeil.slashblade.capability.slashblade.ISlashBladeState;
+import mods.flammpfeil.slashblade.event.BladeMotionEvent;
+import mods.flammpfeil.slashblade.event.RootMotionEvent;
+import mods.flammpfeil.slashblade.item.ItemSlashBlade;
+import mods.flammpfeil.slashblade.registry.ComboStateRegistry;
+import mods.flammpfeil.slashblade.registry.combo.ComboState;
+import mods.flammpfeil.slashblade.util.TimeValueHelper;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
+import org.joml.Vector3d;
+
+import javax.annotation.Nullable;
+import java.util.Map;
+import java.util.Objects;
+import java.util.WeakHashMap;
+
+/**
+ * 实时动画根骨骼位移（Root Motion）权威端解算与物理驱动器。
+ * <p>
+ * 遵循 Minecraft / NeoForge 移动权威模型，完全不含 {@code net.minecraft.client.**} 依赖：
+ * <ul>
+ *     <li>对于玩家实体：仅在本地控制端（{@code level.isClientSide() && player.isLocalPlayer()}）驱动
+ *     {@code move(MoverType.SELF, delta)}，由原版移动包自然同步至服务端并避免拉回（rubber-banding）；
+ *     物理服务端对激活了纵向根位移的玩家同步刷新 {@code fallDistance} 以消除误判摔落伤害。</li>
+ *     <li>对于非玩家 {@link LivingEntity}（如拔刀剑女仆、Boss 或自定义精怪）：仅在逻辑服务端
+ *     （{@code !level.isClientSide()}）权威驱动物理位移。</li>
+ * </ul>
+ */
+public class RootMotionApplier {
+    /**
+     * 单 tick 允许施加的最大根位移模长上限（方块），防止异常 VMD 数据导致区块加载卡死。
+     */
+    public static final double MAX_STEP_BLOCKS = 8.0D;
+    
+    private static final class SingletonHolder {
+        private static final RootMotionApplier INSTANCE = new RootMotionApplier();
+    }
+    
+    /**
+     * 获取全局单例。
+     *
+     * @return {@link RootMotionApplier} 单例
+     */
+    public static RootMotionApplier getInstance() {
+        return SingletonHolder.INSTANCE;
+    }
+    
+    /**
+     * 每个实体的根位移会话运行态（使用弱引用键，实体卸载后自动回收，无需持久化）。
+     */
+    protected static final class SessionState {
+        @Nullable
+        protected ResourceLocation comboId;
+        @Nullable
+        protected ResourceLocation trackKeyLoc;
+        protected long actionTime = Long.MIN_VALUE;
+        protected double visualOriginFrame = Double.NaN;
+        protected double prevSampledFrame = Double.NaN;
+        protected double lastSampledFrame = Double.NaN;
+        protected float lockedYaw = 0.0F;
+        protected long lastAppliedGameTime = Long.MIN_VALUE;
+    }
+    
+    /**
+     * 客户端实体会话表（仅在客户端主线程访问）。
+     */
+    protected final Map<LivingEntity, SessionState> clientSessions = new WeakHashMap<>();
+    
+    /**
+     * 服务端实体会话表（仅在服务端主线程访问）。
+     */
+    protected final Map<LivingEntity, SessionState> serverSessions = new WeakHashMap<>();
+    
+    /**
+     * 构造驱动器实例。
+     */
+    protected RootMotionApplier() {
+    }
+    
+    /**
+     * 将本驱动器注册至 {@link NeoForge#EVENT_BUS}。
+     */
+    public void register() {
+        NeoForge.EVENT_BUS.register(this);
+    }
+    
+    /**
+     * 获取当前逻辑端对应的会话表。
+     *
+     * @param entity 目标实体
+     * @return 当前线程所属逻辑端的会话映射
+     */
+    protected Map<LivingEntity, SessionState> getSessionMap(LivingEntity entity) {
+        return entity.level().isClientSide() ? this.clientSessions : this.serverSessions;
+    }
+    
+    /**
+     * 判定新子状态是否与当前会话处于同一条连续推进的根位移轨迹上（容忍客户端 {@code +1 tick} 预测相位差）。
+     */
+    protected static boolean isContinuousSubState(
+        SessionState session,
+        ResourceLocation newTrackLoc,
+        double initFrame,
+        double maxStepFrames
+    ) {
+        if (!Objects.equals(session.trackKeyLoc, newTrackLoc)
+            || Double.isNaN(session.lastSampledFrame)
+            || Double.isNaN(session.visualOriginFrame)
+            || initFrame <= session.visualOriginFrame + 1.0e-4D) {
+            return false;
+        }
+        return Math.abs(initFrame - session.lastSampledFrame) <= maxStepFrames
+            || (!Double.isNaN(session.prevSampledFrame)
+            && Math.abs(initFrame - session.prevSampledFrame) <= maxStepFrames);
+    }
+    
+    /**
+     * 监听动作起始事件，重置该实体的根位移采样游标并记录初始水平朝向。
+     */
+    @SubscribeEvent
+    public void onBladeMotion(BladeMotionEvent event) {
+        LivingEntity entity = event.getEntity();
+        ComboState combo = ComboStateRegistry.REGISTRY.get(event.getCombo());
+        Map<LivingEntity, SessionState> sessions = this.getSessionMap(entity);
+        if (combo == null || !combo.getRootMotion().hasActiveAxis()) {
+            sessions.remove(entity);
+            return;
+        }
+        RootMotionSettings settings = combo.getRootMotion();
+        SessionState session = sessions.computeIfAbsent(entity, k -> new SessionState());
+        double initFrame = settings.resolveStartFrame(combo.getStartFrame());
+        ResourceLocation newTrackLoc = settings.motionLoc() != null ? settings.motionLoc() : combo.getMotionLoc();
+        double maxStepFrames = Math.max(2.5D, 2.25D * 1.5D * Math.max(0.5D, combo.getSpeed()));
+        boolean continuousSubState = isContinuousSubState(session, newTrackLoc, initFrame, maxStepFrames);
+        double resolvedOrigin = settings.resolveVisualOriginFrame(
+            continuousSubState ? session.visualOriginFrame : initFrame
+        );
+        // 若客户端本地 peekCurrentComboStateTicks 已提前 1 tick 推入该连续子状态，保持已推进的采样游标不回退，避免重复位移或回弹
+        boolean alreadyAdvancedOnClient = entity.level().isClientSide()
+            && Objects.equals(session.comboId, event.getCombo())
+            && continuousSubState
+            && session.lastSampledFrame >= initFrame - 1.0e-4D;
+        session.comboId = event.getCombo();
+        session.trackKeyLoc = newTrackLoc;
+        session.actionTime = event.getActionTime();
+        session.visualOriginFrame = resolvedOrigin;
+        if (!alreadyAdvancedOnClient) {
+            session.prevSampledFrame = continuousSubState
+                ? Math.max(initFrame, Math.min(session.lastSampledFrame, initFrame + maxStepFrames))
+                : initFrame;
+            session.lastSampledFrame = session.prevSampledFrame;
+            session.lastAppliedGameTime = Long.MIN_VALUE;
+        }
+        if (!continuousSubState) {
+            session.lockedYaw = entity.getYRot();
+        }
+    }
+    
+    /**
+     * 查询指定客户端实体当前的视觉抵消基准帧（若会话不存在则返回 {@link Double#NaN}）。
+     *
+     * @param entity 目标客户端实体
+     * @return 当前会话的 {@code visualOriginFrame}，或 {@link Double#NaN}
+     */
+    public double getClientVisualOriginFrame(LivingEntity entity) {
+        SessionState session = this.clientSessions.get(entity);
+        return session != null ? session.visualOriginFrame : Double.NaN;
+    }
+    
+    /**
+     * 查询客户端实体在最近一次物理 tick 中实际施加到 {@code [xo, x]} 的根位移帧窗口
+     * {@code (visualOriginFrame, prevFrame, currFrame)}。
+     * <p>
+     * 供客户端 {@code VmdAnimation} 在渲染插值时精确抵消当前已合入实体世界坐标的位移，消除跨子状态与 tick 相位跳变。
+     *
+     * @param entity 目标客户端实体
+     * @param dest   复用输出向量 {@code (visualOriginFrame, prevFrame, currFrame)}
+     * @return 若存在有效会话则写入 {@code dest} 并返回 {@code true}，否则返回 {@code false}
+     */
+    public boolean getClientSampledFrameWindow(LivingEntity entity, Vector3d dest) {
+        SessionState session = this.clientSessions.get(entity);
+        if (session == null
+            || Double.isNaN(session.visualOriginFrame)
+            || Double.isNaN(session.prevSampledFrame)
+            || Double.isNaN(session.lastSampledFrame)) {
+            return false;
+        }
+        dest.set(session.visualOriginFrame, session.prevSampledFrame, session.lastSampledFrame);
+        return true;
+    }
+    
+    /**
+     * 在每个实体 tick 后执行根骨骼曲线差分采样并施加碰撞安全的物理位移。
+     *
+     * @param event 实体后置 tick 事件
+     */
+    @SubscribeEvent
+    public void onEntityTickPost(EntityTickEvent.Post event) {
+        if (!(event.getEntity() instanceof LivingEntity entity)) {
+            return;
+        }
+        if (entity.isRemoved() || entity.isPassenger() || entity.isSleeping()) {
+            return;
+        }
+        ItemStack stack = entity.getMainHandItem();
+        if (stack.isEmpty() || !(stack.getItem() instanceof ItemSlashBlade)) {
+            return;
+        }
+        ISlashBladeState state = BladeStateAccess.of(stack).orElse(null);
+        if (state == null) {
+            return;
+        }
+        
+        Map.Entry<Integer, ResourceLocation> currentEntry = state.peekCurrentComboStateTicks(entity);
+        ResourceLocation comboId = currentEntry.getValue();
+        if (ComboStateRegistry.NONE.getId().equals(comboId)) {
+            this.getSessionMap(entity).remove(entity);
+            return;
+        }
+        
+        ComboState combo = ComboStateRegistry.REGISTRY.get(comboId);
+        if (combo == null) {
+            return;
+        }
+        RootMotionSettings settings = combo.getRootMotion();
+        if (!settings.hasActiveAxis()) {
+            return;
+        }
+        
+        boolean isClient = entity.level().isClientSide();
+        if (entity instanceof Player player) {
+            if (!isClient) {
+                if (settings.applyY() && settings.airborneZeroGravity()) {
+                    player.fallDistance = 0.0F;
+                }
+                return;
+            }
+            if (!player.isLocalPlayer()) {
+                return;
+            }
+        } else if (isClient) {
+            return;
+        }
+        
+        RootMotionTrack track = RootMotionManager.getInstance().getTrack(settings);
+        if (track.isEmpty()) {
+            return;
+        }
+        
+        long gameTime = entity.level().getGameTime();
+        long actionTime = state.getLastActionTime();
+        int elapsedTicks = currentEntry.getKey();
+        
+        Map<LivingEntity, SessionState> sessions = this.getSessionMap(entity);
+        SessionState session = sessions.computeIfAbsent(entity, k -> new SessionState());
+        if (session.lastAppliedGameTime == gameTime
+            && Objects.equals(session.comboId, comboId)
+            && session.actionTime == actionTime) {
+            return;
+        }
+        
+        double startFrame = settings.resolveStartFrame(combo.getStartFrame());
+        double endFrame = settings.resolveEndFrame(combo.getEndFrame());
+        double clipSpanFrames = Math.abs(endFrame - startFrame);
+        if (clipSpanFrames <= 1.0e-5D) {
+            return;
+        }
+        
+        if (!Objects.equals(session.comboId, comboId) || session.actionTime != actionTime || Double.isNaN(session.lastSampledFrame)) {
+            ResourceLocation newTrackLoc = settings.motionLoc() != null ? settings.motionLoc() : combo.getMotionLoc();
+            double maxStepFrames = Math.max(2.5D, 2.25D * 1.5D * Math.max(0.5D, combo.getSpeed()));
+            boolean continuousSubState = isContinuousSubState(session, newTrackLoc, startFrame, maxStepFrames);
+            double resolvedOrigin = settings.resolveVisualOriginFrame(
+                continuousSubState ? session.visualOriginFrame : startFrame
+            );
+            double prevTicks = Math.max(0.0D, elapsedTicks - 1) * (double) combo.getSpeed();
+            double initSample = resolveSampleFrame(startFrame, clipSpanFrames, track.getMaxVmdFrame(), prevTicks, combo.getLoop());
+            double bridgePrev = continuousSubState && !Double.isNaN(session.lastSampledFrame)
+                ? session.lastSampledFrame
+                : initSample;
+            session.comboId = comboId;
+            session.trackKeyLoc = newTrackLoc;
+            session.actionTime = actionTime;
+            session.visualOriginFrame = resolvedOrigin;
+            if (!continuousSubState) {
+                session.lockedYaw = entity.getYRot();
+            }
+            session.prevSampledFrame = bridgePrev;
+            session.lastSampledFrame = bridgePrev;
+        }
+        
+        double currAnimTicks = Math.max(0.0D, elapsedTicks) * (double) combo.getSpeed();
+        double targetFrame = resolveSampleFrame(startFrame, clipSpanFrames, track.getMaxVmdFrame(), currAnimTicks, combo.getLoop());
+        double prevFrame = session.lastSampledFrame;
+        
+        session.prevSampledFrame = prevFrame;
+        session.lastSampledFrame = targetFrame;
+        session.lastAppliedGameTime = gameTime;
+        
+        Vec3 localDelta;
+        if (combo.getLoop() && targetFrame < prevFrame) {
+            double loopEnd = Math.min(startFrame + clipSpanFrames, track.getMaxVmdFrame());
+            Vec3 part1 = track.sampleLocalBlockDelta(prevFrame, loopEnd, settings);
+            Vec3 part2 = track.sampleLocalBlockDelta(startFrame, targetFrame, settings);
+            localDelta = part1.add(part2);
+        } else {
+            localDelta = track.sampleLocalBlockDelta(prevFrame, targetFrame, settings);
+        }
+        
+        if (localDelta.lengthSqr() <= 1.0e-10D) {
+            if (settings.applyY() && settings.airborneZeroGravity() && !entity.onGround()) {
+                suppressGravityStep(entity, 0.0D);
+            }
+            return;
+        }
+        
+        float yawDeg = settings.lockInitialYaw() ? session.lockedYaw : entity.getYRot();
+        Vec3 worldDelta = RootMotionTrack.rotateLocalToWorld(localDelta, yawDeg);
+        worldDelta = clampMagnitude(worldDelta, MAX_STEP_BLOCKS);
+        
+        RootMotionEvent rmEvent = new RootMotionEvent(stack, state, entity, comboId, combo, elapsedTicks, worldDelta);
+        NeoForge.EVENT_BUS.post(rmEvent);
+        if (rmEvent.isCanceled()) {
+            return;
+        }
+        Vec3 finalDelta = clampMagnitude(rmEvent.getWorldDelta(), MAX_STEP_BLOCKS);
+        if (finalDelta.lengthSqr() <= 1.0e-10D) {
+            return;
+        }
+        
+        entity.move(MoverType.SELF, finalDelta);
+        if (settings.applyY()) {
+            if (finalDelta.y > 1.0e-3D) {
+                entity.setOnGround(false);
+            }
+            if (settings.airborneZeroGravity()) {
+                suppressGravityStep(entity, finalDelta.y);
+            }
+        }
+    }
+    
+    /**
+     * 按 {@code VmdAnimation} 完全一致的时间截断与循环语义解析当前采样帧号。
+     *
+     * @param startFrame     起始帧号
+     * @param clipSpanFrames 动作区间总帧长
+     * @param maxVmdFrame    VMD 文件最大帧号
+     * @param animTicks      已缩放的动画 tick 进度
+     * @param loop           是否循环播放
+     * @return 当前应采样的 VMD 绝对帧号
+     */
+    public static double resolveSampleFrame(
+        double startFrame,
+        double clipSpanFrames,
+        float maxVmdFrame,
+        double animTicks,
+        boolean loop
+    ) {
+        double framesFromTicks = TimeValueHelper.getFramesFromTicks(animTicks);
+        if (loop && clipSpanFrames > 1.0e-5D) {
+            framesFromTicks = framesFromTicks % clipSpanFrames;
+        } else {
+            framesFromTicks = Math.min(clipSpanFrames, framesFromTicks);
+        }
+        double clampedOffset = Math.clamp(framesFromTicks, 0, maxVmdFrame);
+        return Math.min(maxVmdFrame, startFrame + clampedOffset);
+    }
+    
+    /**
+     * 抑制实体在纵向根位移接管期间的原版下坠累积速度并清零摔落距离。
+     *
+     * @param entity   目标实体
+     * @param appliedY 本 tick 施加的纵向根位移量
+     */
+    protected static void suppressGravityStep(LivingEntity entity, double appliedY) {
+        entity.fallDistance = 0.0F;
+        Vec3 dm = entity.getDeltaMovement();
+        if (dm.y < 0.0D && appliedY >= -1.0e-4D) {
+            entity.setDeltaMovement(dm.x, 0.0D, dm.z);
+        }
+    }
+    
+    /**
+     * 对三维位移向量的模长执行安全截断。
+     *
+     * @param vec    原始向量
+     * @param maxLen 最大允许长度
+     * @return 截断后的向量
+     */
+    protected static Vec3 clampMagnitude(Vec3 vec, double maxLen) {
+        double lenSqr = vec.lengthSqr();
+        if (!Double.isFinite(lenSqr)) {
+            return Vec3.ZERO;
+        }
+        double maxSqr = maxLen * maxLen;
+        if (lenSqr <= maxSqr) {
+            return vec;
+        }
+        double factor = maxLen / Math.sqrt(lenSqr);
+        return new Vec3(
+            Mth.clamp(vec.x * factor, -maxLen, maxLen),
+            Mth.clamp(vec.y * factor, -maxLen, maxLen),
+            Mth.clamp(vec.z * factor, -maxLen, maxLen)
+        );
+    }
+}

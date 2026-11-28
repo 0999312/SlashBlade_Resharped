@@ -7,11 +7,13 @@ import mods.flammpfeil.slashblade.RegistryEvents;
 import mods.flammpfeil.slashblade.SlashBlade;
 import mods.flammpfeil.slashblade.SlashBladeConfig;
 import mods.flammpfeil.slashblade.capability.inputstate.CapabilityInputState;
+import mods.flammpfeil.slashblade.capability.inputstate.IInputState;
 import mods.flammpfeil.slashblade.capability.slashblade.BladeStateAccess;
 import mods.flammpfeil.slashblade.capability.slashblade.ISlashBladeState;
 import mods.flammpfeil.slashblade.data.tag.SlashBladeItemTags;
 import mods.flammpfeil.slashblade.entity.BladeItemEntity;
 import mods.flammpfeil.slashblade.event.SlashBladeEvent;
+import mods.flammpfeil.slashblade.event.handler.InputCommandEvent;
 import mods.flammpfeil.slashblade.init.DefaultResources;
 import mods.flammpfeil.slashblade.registry.ComboStateRegistry;
 import mods.flammpfeil.slashblade.registry.SlashBladeItems;
@@ -121,7 +123,7 @@ public class ItemSlashBlade extends SwordItem {
     }
     
     public static void updateRarity(ItemStack stack) {
-        var swordType = SwordType.from(stack);
+        EnumSet<SwordType> swordType = SwordType.from(stack);
         if (swordType.contains(SwordType.BEWITCHED)) {
             stack.set(DataComponents.RARITY, Rarity.EPIC);
         } else if (swordType.contains(SwordType.ENCHANTED)) {
@@ -133,8 +135,8 @@ public class ItemSlashBlade extends SwordItem {
     
     @Override
     public ItemAttributeModifiers getDefaultAttributeModifiers(ItemStack stack) {
-        var builder = ItemAttributeModifiers.builder();
-        var state = BladeStateAccess.of(stack).orElse(null);
+        ItemAttributeModifiers.Builder builder = ItemAttributeModifiers.builder();
+        ISlashBladeState state = BladeStateAccess.of(stack).orElse(null);
         
         if (state == null) {
             builder.add(Attributes.ATTACK_DAMAGE,
@@ -149,7 +151,7 @@ public class ItemSlashBlade extends SwordItem {
             return builder.build();
         }
         
-        var swordType = SwordType.from(stack);
+        EnumSet<SwordType> swordType = SwordType.from(stack);
         float baseAttackModifier = state.getBaseAttackModifier();
         int refine = state.getRefine();
         
@@ -162,7 +164,7 @@ public class ItemSlashBlade extends SwordItem {
         }
         
         double damage = (double) baseAttackModifier + attackAmplifier - 1F;
-        var event = new SlashBladeEvent.UpdateAttackEvent(stack, state, damage);
+        SlashBladeEvent.UpdateAttackEvent event = new SlashBladeEvent.UpdateAttackEvent(stack, state, damage);
         NeoForge.EVENT_BUS.post(event);
         
         builder.add(Attributes.ATTACK_DAMAGE,
@@ -186,6 +188,24 @@ public class ItemSlashBlade extends SwordItem {
         return 72000;
     }
     
+    /**
+     * 在服务端触发一次瞬时点击脉冲事件（{@link InputCommand#L_CLICK} 或 {@link InputCommand#R_CLICK}），
+     * 使下游 {@link InputCommandEvent} 监听器（如预输入时间线流）能够精确区分每一次单次点击而不会粘连按住态。
+     *
+     * @param player       服务端玩家
+     * @param inputState   玩家输入状态
+     * @param clickCommand 点击脉冲指令
+     */
+    public static void fireClickCommandPulse(ServerPlayer player, IInputState inputState, InputCommand clickCommand) {
+        EnumSet<InputCommand> before = inputState.getCommands().clone();
+        before.remove(clickCommand);
+        EnumSet<InputCommand> withClick = before.clone();
+        withClick.add(clickCommand);
+        inputState.getLastPressTimes().put(clickCommand, player.level().getGameTime());
+        InputCommandEvent.onInputChange(player, inputState, before, withClick);
+        InputCommandEvent.onInputChange(player, inputState, withClick, before);
+    }
+    
     @Override
     public InteractionResultHolder<ItemStack> use(Level worldIn, Player playerIn, InteractionHand handIn) {
         ItemStack itemstack = playerIn.getItemInHand(handIn);
@@ -193,15 +213,18 @@ public class ItemSlashBlade extends SwordItem {
             return InteractionResultHolder.pass(itemstack);
         }
         boolean result = BladeStateAccess.of(itemstack).map((state) -> {
-            
-            playerIn.getData(CapabilityInputState.INPUT_STATE.get()).getCommands().add(InputCommand.R_CLICK);
-            
-            ResourceLocation combo = state.progressCombo(playerIn);
-            
-            playerIn.getData(CapabilityInputState.INPUT_STATE.get()).getCommands().remove(InputCommand.R_CLICK);
-            
-            if (!Objects.equals(combo, ComboStateRegistry.NONE.getId())) {
-                playerIn.swing(handIn);
+            IInputState inputState = playerIn.getData(CapabilityInputState.INPUT_STATE.get());
+            if (playerIn instanceof ServerPlayer serverPlayer) {
+                fireClickCommandPulse(serverPlayer, inputState, InputCommand.R_CLICK);
+            }
+            inputState.getCommands().add(InputCommand.R_CLICK);
+            try {
+                ResourceLocation combo = state.progressCombo(playerIn);
+                if (!Objects.equals(combo, ComboStateRegistry.NONE.getId())) {
+                    playerIn.swing(handIn);
+                }
+            } finally {
+                inputState.getCommands().remove(InputCommand.R_CLICK);
             }
             
             return true;
@@ -216,12 +239,21 @@ public class ItemSlashBlade extends SwordItem {
         Optional<ISlashBladeState> stateHolder = BladeStateAccess.of(itemstack)
             .filter((state) -> !state.onClick());
         
+        if (stateHolder.isPresent() && stateHolder.get().acceptsLeftClickCombo(playerIn)) {
+            return true;
+        }
+        
         stateHolder.ifPresent((state) -> {
-            playerIn.getData(CapabilityInputState.INPUT_STATE.get()).getCommands().add(InputCommand.L_CLICK);
-            
-            state.progressCombo(playerIn);
-            
-            playerIn.getData(CapabilityInputState.INPUT_STATE.get()).getCommands().remove(InputCommand.L_CLICK);
+            IInputState inputState = playerIn.getData(CapabilityInputState.INPUT_STATE.get());
+            if (playerIn instanceof ServerPlayer serverPlayer) {
+                fireClickCommandPulse(serverPlayer, inputState, InputCommand.L_CLICK);
+            }
+            inputState.getCommands().add(InputCommand.L_CLICK);
+            try {
+                state.progressCombo(playerIn);
+            } finally {
+                inputState.getCommands().remove(InputCommand.L_CLICK);
+            }
         });
         
         return stateHolder.isPresent();
@@ -239,9 +271,9 @@ public class ItemSlashBlade extends SwordItem {
         if (isIndestructible(stack) || damage < 0) {
             return;
         }
-        var state = BladeStateAccess.of(stack).orElseThrow();
+        ISlashBladeState state = BladeStateAccess.of(stack).orElseThrow();
         if (state.isBroken()) {
-            if (damage <= 0 && !state.isSealed()) {
+            if (damage == 0 && !state.isSealed()) {
                 state.setBroken(false);
             } else if (maxDamage < damage) {
                 damage = Math.min(damage, maxDamage - 1);
@@ -260,7 +292,7 @@ public class ItemSlashBlade extends SwordItem {
             return 0;
         }
         
-        var cap = BladeStateAccess.of(stack).orElseThrow();
+        ISlashBladeState cap = BladeStateAccess.of(stack).orElseThrow();
         boolean current = cap.isBroken();
         
         if (stack.getDamageValue() + amount >= stack.getMaxDamage()) {
@@ -290,7 +322,7 @@ public class ItemSlashBlade extends SwordItem {
     public static Consumer<LivingEntity> getOnBroken(ItemStack stack) {
         return (user) -> {
             
-            var state = BladeStateAccess.of(stack).orElseThrow();
+            ISlashBladeState state = BladeStateAccess.of(stack).orElseThrow();
             if (stack.isEnchanted()) {
                 int count = state.getProudSoulCount() >= SlashBladeConfig.MAX_ENCHANTED_PROUDSOUL_DROP.get() * 100 ?
                     SlashBladeConfig.MAX_ENCHANTED_PROUDSOUL_DROP.get() : Math.max(1, state.getProudSoulCount() / 100);
@@ -386,7 +418,7 @@ public class ItemSlashBlade extends SwordItem {
             
             cs.hitEffect(target, attacker);
             if (attacker.level() instanceof ServerLevel serverLevel) {
-                var blade = stack.copy();
+                ItemStack blade = stack.copy();
                 stack.hurtAndBreak(1, serverLevel, attacker, item -> {
                     attacker.onEquippedItemBroken(item, EquipmentSlot.MAINHAND);
                     ItemSlashBlade.getOnBroken(blade).accept(attacker);
@@ -405,7 +437,7 @@ public class ItemSlashBlade extends SwordItem {
         if (state.getDestroySpeed(worldIn, pos) != 0.0F) {
             BladeStateAccess.of(stack).ifPresent((s) -> {
                 if (worldIn instanceof ServerLevel serverLevel) {
-                    var blade = stack.copy();
+                    ItemStack blade = stack.copy();
                     stack.hurtAndBreak(1, serverLevel, entityLiving, item -> {
                         entityLiving.onEquippedItemBroken(item, EquipmentSlot.MAINHAND);
                         ItemSlashBlade.getOnBroken(blade).accept(entityLiving);
@@ -425,7 +457,7 @@ public class ItemSlashBlade extends SwordItem {
             
             BladeStateAccess.of(stack).ifPresent((state) -> {
                 
-                var swordType = SwordType.from(stack);
+                EnumSet<SwordType> swordType = SwordType.from(stack);
                 if (state.isBroken() || state.isSealed() || !(swordType.contains(SwordType.ENCHANTED))) {
                     return;
                 }
@@ -438,12 +470,12 @@ public class ItemSlashBlade extends SwordItem {
                         isCreative = player.getAbilities().instabuild;
                     }
                     if (!isCreative) {
-                        var cost = state.getSlashArts().getProudSoulCost();
+                        int cost = state.getSlashArts().getProudSoulCost();
                         if (state.getProudSoulCount() >= cost) {
                             state.setProudSoulCount(state.getProudSoulCount() - cost);
                         } else {
                             if (worldIn instanceof ServerLevel serverLevel) {
-                                var blade = stack.copy();
+                                ItemStack blade = stack.copy();
                                 stack.hurtAndBreak(1, serverLevel, entityLiving, item -> {
                                     entityLiving.onEquippedItemBroken(item, EquipmentSlot.MAINHAND);
                                     ItemSlashBlade.getOnBroken(blade).accept(entityLiving);
@@ -497,7 +529,7 @@ public class ItemSlashBlade extends SwordItem {
                 return;
             }
             
-            var swordType = SwordType.from(stack);
+            EnumSet<SwordType> swordType = SwordType.from(stack);
             
             if (!isSelected) {
                 if (entityIn instanceof Player player) {
@@ -564,7 +596,7 @@ public class ItemSlashBlade extends SwordItem {
     }
     
     @Nullable
-    public static ResourceLocation parseBladeID(String key) {
+    public static ResourceLocation parseBladeID(@Nullable String key) {
         if (key == null || key.length() < 5) {
             return null;
         }
@@ -620,7 +652,7 @@ public class ItemSlashBlade extends SwordItem {
     
     @OnlyIn(Dist.CLIENT)
     public void appendSlashArt(ItemStack stack, List<Component> tooltip, ISlashBladeState s) {
-        var swordType = SwordType.from(stack);
+        EnumSet<SwordType> swordType = SwordType.from(stack);
         if (swordType.contains(SwordType.BEWITCHED) && !swordType.contains(SwordType.SEALED)) {
             tooltip.add(Component.translatable("slashblade.tooltip.slash_art", s.getSlashArts().getDescription())
                 .withStyle(ChatFormatting.GRAY));
@@ -693,7 +725,7 @@ public class ItemSlashBlade extends SwordItem {
     
     @OnlyIn(Dist.CLIENT)
     public void appendSwordType(ItemStack stack, @Nullable Level worldIn, List<Component> tooltip, TooltipFlag flagIn) {
-        var swordType = SwordType.from(stack);
+        EnumSet<SwordType> swordType = SwordType.from(stack);
         boolean goldenFlag = swordType.containsAll(List.of(SwordType.SOULEATER, SwordType.FIERCEREDGE));
         if (swordType.contains(SwordType.SEALED)) {
             return;

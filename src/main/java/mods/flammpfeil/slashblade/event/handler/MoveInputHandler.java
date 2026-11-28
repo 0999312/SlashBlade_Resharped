@@ -28,17 +28,7 @@ public class MoveInputHandler {
     }
     
     @OnlyIn(Dist.CLIENT)
-    @SubscribeEvent()
-    public static void onPlayerPostTick(ClientTickEvent.Post event) {
-        LocalPlayer player = Minecraft.getInstance().player;
-        if (player == null) {
-            return;
-        }
-        
-        if (player.getMainHandItem().isEmpty() || BladeStateAccess.of(player.getMainHandItem()).isEmpty()) {
-            return;
-        }
-        
+    public static EnumSet<InputCommand> collectRawCommands(LocalPlayer player) {
         EnumSet<InputCommand> commands = EnumSet.noneOf(InputCommand.class);
         
         if (player.input.up) {
@@ -78,6 +68,22 @@ public class MoveInputHandler {
         if (SlashBladeKeyMappings.KEY_SUMMON_BLADE.isDown()) {
             commands.add(InputCommand.M_DOWN);
         }
+        return commands;
+    }
+    
+    @OnlyIn(Dist.CLIENT)
+    @SubscribeEvent()
+    public static void onPlayerPostTick(ClientTickEvent.Post event) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null) {
+            return;
+        }
+        
+        if (player.getMainHandItem().isEmpty() || BladeStateAccess.of(player.getMainHandItem()).isEmpty()) {
+            return;
+        }
+        
+        EnumSet<InputCommand> commands = collectRawCommands(player);
         
         MoveInputEvent moveInputEvent = new MoveInputEvent(player, commands, event);
         NeoForge.EVENT_BUS.post(moveInputEvent);

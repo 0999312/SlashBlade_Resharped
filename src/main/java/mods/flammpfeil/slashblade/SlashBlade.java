@@ -13,6 +13,7 @@ import mods.flammpfeil.slashblade.network.NetworkManager;
 import mods.flammpfeil.slashblade.recipe.RecipeSerializerRegistry;
 import mods.flammpfeil.slashblade.registry.*;
 import mods.flammpfeil.slashblade.registry.combo.ComboCommands;
+import mods.flammpfeil.slashblade.registry.combo.motion.RootMotionApplier;
 import mods.flammpfeil.slashblade.registry.slashblade.SlashBladeDefinition;
 import mods.flammpfeil.slashblade.util.TargetSelector;
 import net.minecraft.core.HolderLookup;
@@ -87,6 +88,7 @@ public class SlashBlade {
         RankPointHandler.getInstance().register();
         AllowFlightOverrwrite.getInstance().register();
         BladeMotionEventBroadcaster.getInstance().register();
+        RootMotionApplier.getInstance().register();
         
         NeoForge.EVENT_BUS.addListener(TargetSelector::onInputChange);
         SummonedSwordArts.getInstance().register();

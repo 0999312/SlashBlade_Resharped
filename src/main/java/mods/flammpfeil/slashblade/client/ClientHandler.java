@@ -9,10 +9,12 @@ import mods.flammpfeil.slashblade.client.renderer.model.BladeMotionManager;
 import mods.flammpfeil.slashblade.compat.playerAnim.PlayerAnimationOverrider;
 import mods.flammpfeil.slashblade.event.client.BladeRuntimeSyncer;
 import mods.flammpfeil.slashblade.event.client.LayerSlashBladeInitEvent;
+import mods.flammpfeil.slashblade.event.client.SlashEffectRenderConsumerInitEvent;
 import mods.flammpfeil.slashblade.event.client.SneakingMotionCanceller;
 import mods.flammpfeil.slashblade.event.client.UserPoseOverrider;
 import mods.flammpfeil.slashblade.event.handler.BlockPickCanceller;
 import mods.flammpfeil.slashblade.registry.SlashBladeItems;
+import mods.flammpfeil.slashblade.registry.combo.motion.RootMotionManager;
 import mods.flammpfeil.slashblade.registry.slashblade.SlashBladeDefinition;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
@@ -21,11 +23,16 @@ import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.item.ClampedItemPropertyFunction;
 import net.minecraft.client.renderer.item.ItemProperties;
 import net.minecraft.client.resources.PlayerSkin;
+import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.ModelResourceLocation;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -41,6 +48,8 @@ import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsE
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 
 import javax.annotation.Nullable;
+import java.io.IOException;
+import java.util.Optional;
 
 @EventBusSubscriber(modid = SlashBlade.MODID, value = Dist.CLIENT)
 @OnlyIn(Dist.CLIENT)
@@ -48,7 +57,19 @@ public class ClientHandler {
     @SubscribeEvent
     public static void doClientStuff(final FMLClientSetupEvent event) {
         SlashBlade.MOD_EVENT_BUS.post(new LayerSlashBladeInitEvent());
+        SlashBlade.MOD_EVENT_BUS.post(new SlashEffectRenderConsumerInitEvent());
         
+        RootMotionManager.getInstance().setOverrideStreamOpener(loc -> {
+            Optional<Resource> resourceOpt = Minecraft.getInstance().getResourceManager().getResource(loc);
+            if (resourceOpt.isPresent()) {
+                try {
+                    return resourceOpt.get().open();
+                } catch (IOException e) {
+                    SlashBlade.LOGGER.warn("Failed to open root motion resource {}: {}", loc, e.getMessage());
+                }
+            }
+            return null;
+        });
         SneakingMotionCanceller.getInstance().register();
         BladeRuntimeSyncer.getInstance().register();
         
@@ -60,6 +81,7 @@ public class ClientHandler {
         
         RankRenderer.getInstance().register();
         BlockPickCanceller.getInstance().register();
+        LeftClickInputHandler.getInstance().register();
         
         event.enqueueWork(() -> {
             ItemProperties.register(SlashBladeItems.SLASHBLADE.get(), ResourceLocation.parse("slashblade:user"),
@@ -97,7 +119,7 @@ public class ClientHandler {
     
     @SubscribeEvent
     public static void onCreativeTagBuilding(BuildCreativeModeTabContentsEvent event) {
-        var registries = event.getParameters().holders();
+        HolderLookup.Provider registries = event.getParameters().holders();
         SlashBlade.getSlashBladeDefinitionRegistry(registries)
             .listElements()
             .sorted(SlashBladeDefinition.COMPARATOR)
@@ -106,7 +128,7 @@ public class ClientHandler {
                     return;
                 }
                 
-                var blade = entry.value().getBlade(registries);
+                ItemStack blade = entry.value().getBlade(registries);
                 if (!blade.isEmpty()) {
                     event.accept(blade);
                 }
@@ -122,11 +144,12 @@ public class ClientHandler {
     @SubscribeEvent
     public static void onTextureStitched(TextureAtlasStitchedEvent event) {
         BladeMotionManager.getInstance().reload();
+        RootMotionManager.getInstance().reload();
     }
     
     @SubscribeEvent
     public static void onRegisterClientExtensions(RegisterClientExtensionsEvent event) {
-        var extensions = new IClientItemExtensions() {
+        IClientItemExtensions extensions = new IClientItemExtensions() {
             final BlockEntityWithoutLevelRenderer renderer = new SlashBladeTEISR(
                 Minecraft.getInstance().getBlockEntityRenderDispatcher(),
                 Minecraft.getInstance().getEntityModels());
@@ -152,7 +175,7 @@ public class ClientHandler {
     
     public static void bakeBlade(Item blade, final ModelEvent.ModifyBakingResult event) {
         ModelResourceLocation loc = ModelResourceLocation.inventory(BuiltInRegistries.ITEM.getKey(blade));
-        var bakedModel = event.getModels().get(loc);
+        BakedModel bakedModel = event.getModels().get(loc);
         if (bakedModel != null) {
             event.getModels().put(loc, new BladeModel(bakedModel, event.getModelBakery()));
         }
@@ -170,7 +193,7 @@ public class ClientHandler {
     
     @SuppressWarnings({"unchecked", "rawtypes"})
     public static void addPlayerLayer(EntityRenderersEvent.AddLayers evt, PlayerSkin.Model skin) {
-        var renderer = evt.getSkin(skin);
+        EntityRenderer<? extends Player> renderer = evt.getSkin(skin);
         
         if (renderer instanceof LivingEntityRenderer livingRenderer) {
             livingRenderer.addLayer(new LayerMainBlade<>(livingRenderer).initAsMainLayer());

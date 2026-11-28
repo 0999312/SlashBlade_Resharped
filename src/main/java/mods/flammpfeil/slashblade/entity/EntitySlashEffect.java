@@ -11,6 +11,7 @@ import mods.flammpfeil.slashblade.util.KnockBacks;
 import mods.flammpfeil.slashblade.util.NBTHelper;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -20,6 +21,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerEntity;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -43,6 +45,8 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 public class EntitySlashEffect extends Projectile implements IShootable {
     private static final EntityDataAccessor<Integer> COLOR = SynchedEntityData
@@ -57,7 +61,18 @@ public class EntitySlashEffect extends Projectile implements IShootable {
         .defineId(EntitySlashEffect.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> BASESIZE = SynchedEntityData.defineId(EntitySlashEffect.class,
         EntityDataSerializers.FLOAT);
-    public static final ResourceLocation SLASH_BASE_SIZE_ATTRIBUTE_ID = ResourceLocation.fromNamespaceAndPath(SlashBlade.MODID, "slash_base_size");
+    private static final EntityDataAccessor<String> MODEL_LOCATION = SynchedEntityData.defineId(
+        EntitySlashEffect.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> TEXTURE_LOCATION = SynchedEntityData.defineId(
+        EntitySlashEffect.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> RENDER_CONSUMER_ID = SynchedEntityData.defineId(
+        EntitySlashEffect.class, EntityDataSerializers.STRING);
+    
+    public static final ResourceLocation SLASH_BASE_SIZE_ATTRIBUTE_ID = SlashBlade.prefix("slash_base_size");
+    
+    public static final ResourceLocation DEFAULT_MODEL_LOCATION = SlashBlade.prefix("model/util/slash.obj");
+    public static final ResourceLocation DEFAULT_TEXTURE_LOCATION = SlashBlade.prefix("model/util/slash.png");
+    public static final ResourceLocation DEFAULT_RENDER_CONSUMER_ID = SlashBlade.prefix("default");
     
     private int lifetime = 10;
     private KnockBacks action = KnockBacks.cancel;
@@ -65,6 +80,9 @@ public class EntitySlashEffect extends Projectile implements IShootable {
     private double damage = 1.0D;
     
     private boolean cycleHit = false;
+    
+    @Nullable
+    private DamageSource damageSource;
     
     private final List<Entity> alreadyHits = Lists.newArrayList();
     
@@ -113,6 +131,9 @@ public class EntitySlashEffect extends Projectile implements IShootable {
         builder.define(ROTATION_OFFSET, 0.0f);
         builder.define(ROTATION_ROLL, 0.0f);
         builder.define(BASESIZE, 1.0f);
+        builder.define(MODEL_LOCATION, DEFAULT_MODEL_LOCATION.toString());
+        builder.define(TEXTURE_LOCATION, DEFAULT_TEXTURE_LOCATION.toString());
+        builder.define(RENDER_CONSUMER_ID, DEFAULT_RENDER_CONSUMER_ID.toString());
     }
     
     @Override
@@ -124,6 +145,9 @@ public class EntitySlashEffect extends Projectile implements IShootable {
             .put("Color", this.getColor()).put("Rank", this.getRank()).put("damage", this.damage)
             .put("crit", this.getIsCritical()).put("clip", this.isNoClip()).put("Lifetime", this.getLifetime())
             .put("Knockback", this.getKnockBack().ordinal());
+        compound.putString("ModelLocation", this.getModelLocation().toString());
+        compound.putString("TextureLocation", this.getTextureLocation().toString());
+        compound.putString("RenderConsumerId", this.getRenderConsumerId().toString());
     }
     
     @Override
@@ -136,6 +160,24 @@ public class EntitySlashEffect extends Projectile implements IShootable {
             .get("damage", ((Double v) -> this.damage = v), this.damage).get("crit", this::setIsCritical)
             .get("clip", this::setNoClip).get("Lifetime", this::setLifetime)
             .get("Knockback", this::setKnockBackOrdinal);
+        if (compound.contains("ModelLocation", 8)) {
+            ResourceLocation loc = ResourceLocation.tryParse(compound.getString("ModelLocation"));
+            if (loc != null) {
+                this.setModelLocation(loc);
+            }
+        }
+        if (compound.contains("TextureLocation", 8)) {
+            ResourceLocation loc = ResourceLocation.tryParse(compound.getString("TextureLocation"));
+            if (loc != null) {
+                this.setTextureLocation(loc);
+            }
+        }
+        if (compound.contains("RenderConsumerId", 8)) {
+            ResourceLocation loc = ResourceLocation.tryParse(compound.getString("RenderConsumerId"));
+            if (loc != null) {
+                this.setRenderConsumerId(loc);
+            }
+        }
     }
     
     @Override
@@ -350,12 +392,12 @@ public class EntitySlashEffect extends Projectile implements IShootable {
                         AttributeModifier modifier = new AttributeModifier(SLASH_BASE_SIZE_ATTRIBUTE_ID, baseSize, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
                         instance.addTransientModifier(modifier);
                     }
-                    hits = AttackManager.areaAttack(shooter, this.action.action, ratio, forceHit, false, true, alreadyHits);
+                    hits = AttackManager.areaAttack(shooter, this.action.action, ratio, forceHit, false, true, alreadyHits, this.getDamageSource());
                     if (instance != null) {
                         instance.removeModifier(SLASH_BASE_SIZE_ATTRIBUTE_ID);
                     }
                 } else {
-                    hits = AttackManager.areaAttack(this, this.action.action, 4 * baseSize, forceHit, false, alreadyHits);
+                    hits = AttackManager.areaAttack(this, this.action.action, 4 * baseSize, forceHit, false, alreadyHits, this.getDamageSource());
                 }
                 
                 if (!this.doCycleHit()) {
@@ -439,6 +481,51 @@ public class EntitySlashEffect extends Projectile implements IShootable {
         this.getEntityData().set(BASESIZE, value);
     }
     
+    public ResourceLocation getModelLocation() {
+        ResourceLocation loc = ResourceLocation.tryParse(this.getEntityData().get(MODEL_LOCATION));
+        return loc != null ? loc : DEFAULT_MODEL_LOCATION;
+    }
+    
+    public void setModelLocation(@Nullable ResourceLocation value) {
+        this.getEntityData().set(
+            MODEL_LOCATION,
+            (value != null ? value : DEFAULT_MODEL_LOCATION).toString()
+        );
+    }
+    
+    public ResourceLocation getTextureLocation() {
+        ResourceLocation loc = ResourceLocation.tryParse(this.getEntityData().get(TEXTURE_LOCATION));
+        return loc != null ? loc : DEFAULT_TEXTURE_LOCATION;
+    }
+    
+    public void setTextureLocation(@Nullable ResourceLocation value) {
+        this.getEntityData().set(
+            TEXTURE_LOCATION,
+            (value != null ? value : DEFAULT_TEXTURE_LOCATION).toString()
+        );
+    }
+    
+    public ResourceLocation getRenderConsumerId() {
+        ResourceLocation loc = ResourceLocation.tryParse(this.getEntityData().get(RENDER_CONSUMER_ID));
+        return loc != null ? loc : DEFAULT_RENDER_CONSUMER_ID;
+    }
+    
+    public void setRenderConsumerId(@Nullable ResourceLocation value) {
+        this.getEntityData().set(
+            RENDER_CONSUMER_ID,
+            (value != null ? value : DEFAULT_RENDER_CONSUMER_ID).toString()
+        );
+    }
+    
+    @Nullable
+    public DamageSource getDamageSource() {
+        return this.damageSource;
+    }
+    
+    public void setDamageSource(@Nullable DamageSource damageSource) {
+        this.damageSource = damageSource;
+    }
+    
     @Nullable
     @Override
     public Entity getShooter() {
@@ -454,10 +541,10 @@ public class EntitySlashEffect extends Projectile implements IShootable {
         List<MobEffectInstance> effects = new ArrayList<>();
         CompoundTag data = this.getPersistentData();
         if (data.contains("CustomPotionEffects", 9)) {
-            var list = data.getList("CustomPotionEffects", 10);
-            for (int i = 0; i < list.size(); i++) {
-                effects.add(MobEffectInstance.load(list.getCompound(i)));
-            }
+            ListTag list = data.getList("CustomPotionEffects", 10);
+            effects = IntStream.range(0, list.size())
+                .mapToObj(i -> MobEffectInstance.load(list.getCompound(i)))
+                .collect(Collectors.toList());
         }
         
         if (effects.isEmpty()) {

@@ -6,6 +6,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import mods.flammpfeil.slashblade.SlashBlade;
 import mods.flammpfeil.slashblade.SlashBladeCreativeGroup;
 import mods.flammpfeil.slashblade.capability.slashblade.BladeStateAccess;
+import mods.flammpfeil.slashblade.capability.slashblade.ISlashBladeState;
 import mods.flammpfeil.slashblade.event.SlashBladeRegistryEvent;
 import mods.flammpfeil.slashblade.item.ItemSlashBlade;
 import mods.flammpfeil.slashblade.item.SwordType;
@@ -124,7 +125,7 @@ public class SlashBladeDefinition {
         }
         
         ItemStack result = new ItemStack(bladeItem);
-        var state = BladeStateAccess.of(result).orElseThrow();
+        ISlashBladeState state = BladeStateAccess.of(result).orElseThrow();
         state.setNonEmpty();
         state.setBaseAttackModifier(this.stateDefinition.getBaseAttackModifier());
         state.setMaxDamage(this.stateDefinition.getMaxDamage());
@@ -154,17 +155,18 @@ public class SlashBladeDefinition {
         state.setColorCode(this.renderDefinition.getSummonedSwordColor());
         state.setEffectColorInverse(this.renderDefinition.isSummonedSwordColorInverse());
         state.setCarryType(this.renderDefinition.getStandbyRenderType());
+        state.setFirstPersonOffset(this.renderDefinition.getFirstPersonOffset());
         if (!this.getName().equals(RequestDefinition.EMPTY_NAME)) {
             state.setTranslationKey(this.getTranslationKey());
         }
         
-        for (var instance : this.enchantments) {
+        for (EnchantmentDefinition instance : this.enchantments) {
             result.enchant(instance.getEnchantment(), instance.getEnchantmentLevel());
         }
         if (this.stateDefinition.isUnbreakable()) {
             result.set(DataComponents.UNBREAKABLE, new Unbreakable(true));
         }
-        var postRegistry = new SlashBladeRegistryEvent.Post(this, result);
+        SlashBladeRegistryEvent.Post postRegistry = new SlashBladeRegistryEvent.Post(this, result);
         NeoForge.EVENT_BUS.post(postRegistry);
         ItemStack out = postRegistry.getBlade();
         ItemSlashBlade.updateRarity(out);

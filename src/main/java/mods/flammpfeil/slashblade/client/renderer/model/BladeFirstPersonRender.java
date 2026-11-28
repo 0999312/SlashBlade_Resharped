@@ -3,9 +3,11 @@ package mods.flammpfeil.slashblade.client.renderer.model;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import mods.flammpfeil.slashblade.capability.slashblade.BladeStateAccess;
+import mods.flammpfeil.slashblade.capability.slashblade.ISlashBladeState;
 import mods.flammpfeil.slashblade.client.renderer.layers.LayerMainBlade;
 import mods.flammpfeil.slashblade.client.renderer.layers.LayerSlashBlade;
 import mods.flammpfeil.slashblade.client.renderer.util.MSAutoCloser;
+import mods.flammpfeil.slashblade.registry.slashblade.SlashBladeDefinition;
 import net.irisshaders.iris.Iris;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
@@ -13,13 +15,17 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.ModList;
 
 import javax.annotation.Nullable;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class BladeFirstPersonRender {
     @Nullable
@@ -75,9 +81,12 @@ public class BladeFirstPersonRender {
         if (stack.isEmpty()) {
             return;
         }
-        if (BladeStateAccess.of(stack).isEmpty()) {
+        ISlashBladeState state = BladeStateAccess.of(stack).orElse(null);
+        if (state == null) {
             return;
         }
+        
+        Vec3 firstPersonOffset = resolveFirstPersonOffset(state);
         
         try (MSAutoCloser ignored = MSAutoCloser.pushMatrix(matrixStack)) {
             PoseStack.Pose me = matrixStack.last();
@@ -95,7 +104,11 @@ public class BladeFirstPersonRender {
             
             matrixStack.mulPose(Axis.YP.rotationDegrees(180.0F - yaw));
             
-            matrixStack.translate(0.0f, 0.0f, -0.5f);
+            matrixStack.translate(
+                (float) firstPersonOffset.x,
+                (float) firstPersonOffset.y,
+                (float) firstPersonOffset.z - 0.5F
+            );
             matrixStack.mulPose(Axis.ZP.rotationDegrees(180.0f));
             matrixStack.scale(1.2F, 1.0F, 1.0F);
             
@@ -105,5 +118,28 @@ public class BladeFirstPersonRender {
             // layer.disableOffhandRendering();
             layer.render(matrixStack, bufferIn, combinedLightIn, player, 0, 0, partialTicks, 0, 0, 0);
         }
+    }
+    
+    private static Vec3 resolveFirstPersonOffset(ISlashBladeState state) {
+        Vec3 offset = state.getFirstPersonOffset();
+        if (!offset.equals(Vec3.ZERO)) {
+            return offset;
+        }
+        String key = state.getTranslationKey();
+        if (key.length() > 5) {
+            try {
+                ResourceLocation bladeName = ResourceLocation.tryParse(
+                    key.substring(5).replaceFirst(Pattern.quote("."), Matcher.quoteReplacement(":"))
+                );
+                if (bladeName != null) {
+                    SlashBladeDefinition definition = BladeModelManager.getClientSlashBladeRegistry().get(bladeName);
+                    if (definition != null) {
+                        return definition.getRenderDefinition().getFirstPersonOffset();
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return offset;
     }
 }

@@ -77,6 +77,7 @@ public interface ISlashBladeState {
         tag.putInt("SummonedSwordColor", this.getColorCode());
         tag.putBoolean("SummonedSwordColorInverse", this.isEffectColorInverse());
         tag.put("adjustXYZ", NBTHelper.newDoubleNBTList(this.getAdjust()));
+        tag.put("firstPersonOffsetXYZ", NBTHelper.newDoubleNBTList(this.getFirstPersonOffset()));
         
         this.getTexture().ifPresent(loc -> tag.putString("TextureName", loc.toString()));
         this.getModel().ifPresent(loc -> tag.putString("ModelName", loc.toString()));
@@ -131,6 +132,9 @@ public interface ISlashBladeState {
         this.setColorCode(tag.getInt("SummonedSwordColor"));
         this.setEffectColorInverse(tag.getBoolean("SummonedSwordColorInverse"));
         this.setAdjust(NBTHelper.getVector3d(tag, "adjustXYZ"));
+        if (tag.contains("firstPersonOffsetXYZ")) {
+            this.setFirstPersonOffset(NBTHelper.getVector3d(tag, "firstPersonOffsetXYZ"));
+        }
         
         if (tag.contains("TextureName")) {
             this.setTexture(ResourceLocation.tryParse(tag.getString("TextureName")));
@@ -261,6 +265,13 @@ public interface ISlashBladeState {
     
     void setAdjust(Vec3 adjust);
     
+    default Vec3 getFirstPersonOffset() {
+        return Vec3.ZERO;
+    }
+    
+    default void setFirstPersonOffset(Vec3 firstPersonOffset) {
+    }
+    
     Optional<ResourceLocation> getTexture();
     
     void setTexture(@Nullable ResourceLocation texture);
@@ -321,7 +332,7 @@ public interface ISlashBladeState {
             return ComboStateRegistry.NONE.getId();
         }
         
-        var event = new SlashBladeEvent.NextComboEvent(user.getMainHandItem(), this, user, current.getNext(user));
+        SlashBladeEvent.NextComboEvent event = new SlashBladeEvent.NextComboEvent(user.getMainHandItem(), this, user, current.getNext(user));
         NeoForge.EVENT_BUS.post(event);
         ResourceLocation next = event.getNextCombo();
         if (!next.equals(ComboStateRegistry.NONE.getId()) && next.equals(currentloc)) {
@@ -352,6 +363,24 @@ public interface ISlashBladeState {
     @Nullable
     default ResourceLocation progressCombo(LivingEntity user) {
         return progressCombo(user, false);
+    }
+    
+    /**
+     * 判断当前刀或当前连招状态是否启用原生左键连招脉冲通道。
+     *
+     * @param user 持刀实体
+     * @return {@code true} 表示启用原生左键连招通道
+     */
+    default boolean acceptsLeftClickCombo(LivingEntity user) {
+        if (this.isBroken() || this.isSealed()) {
+            return false;
+        }
+        ComboState comboRoot = ComboStateRegistry.REGISTRY.get(this.getComboRoot());
+        if (comboRoot != null && comboRoot.isLeftClickCombo()) {
+            return true;
+        }
+        ComboState current = ComboStateRegistry.REGISTRY.get(this.resolvCurrentComboState(user));
+        return current != null && current.isLeftClickCombo();
     }
     
     @Nullable
@@ -469,7 +498,7 @@ public interface ISlashBladeState {
                 time -= currentCS.getTimeoutMS();
                 
                 if (updateState) {
-                    var event = new SlashBladeEvent.NextOfTimeOutComboEvent(user.getMainHandItem(), this, user, currentCS.getNextOfTimeout(user));
+                    SlashBladeEvent.NextOfTimeOutComboEvent event = new SlashBladeEvent.NextOfTimeOutComboEvent(user.getMainHandItem(), this, user, currentCS.getNextOfTimeout(user));
                     NeoForge.EVENT_BUS.post(event);
                     current = event.getNextCombo();
                     this.updateComboSeq(user, current);

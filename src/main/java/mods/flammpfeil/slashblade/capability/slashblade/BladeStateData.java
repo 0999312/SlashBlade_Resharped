@@ -2,6 +2,7 @@ package mods.flammpfeil.slashblade.capability.slashblade;
 
 import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import mods.flammpfeil.slashblade.client.renderer.CarryType;
@@ -34,6 +35,7 @@ public record BladeStateData(
     int effectColor,
     boolean effectColorInverse,
     Vec3 adjust,
+    Vec3 firstPersonOffset,
     Optional<ResourceLocation> texture,
     Optional<ResourceLocation> model,
     List<ResourceLocation> specialEffects
@@ -57,6 +59,7 @@ public record BladeStateData(
         0xFF3333FF,
         false,
         Vec3.ZERO,
+        Vec3.ZERO,
         Optional.empty(),
         Optional.empty(),
         Collections.emptyList()
@@ -65,9 +68,9 @@ public record BladeStateData(
     private static final Codec<Vec3> VEC3_CODEC = Codec.DOUBLE.listOf().comapFlatMap(
         list -> {
             if (list.size() < 3) {
-                return com.mojang.serialization.DataResult.error(() -> "Need 3 doubles");
+                return DataResult.error(() -> "Need 3 doubles");
             }
-            return com.mojang.serialization.DataResult.success(new Vec3(list.get(0), list.get(1), list.get(2)));
+            return DataResult.success(new Vec3(list.get(0), list.get(1), list.get(2)));
         },
         vec -> List.of(vec.x, vec.y, vec.z)
     );
@@ -93,6 +96,7 @@ public record BladeStateData(
         int effectColor,
         boolean effectColorInverse,
         Vec3 adjust,
+        Vec3 firstPersonOffset,
         Optional<ResourceLocation> texture,
         Optional<ResourceLocation> model,
         List<ResourceLocation> specialEffects
@@ -119,6 +123,7 @@ public record BladeStateData(
         Codec.INT.fieldOf("effectColor").forGetter(RenderFields::effectColor),
         Codec.BOOL.fieldOf("effectColorInverse").forGetter(RenderFields::effectColorInverse),
         VEC3_CODEC.fieldOf("adjust").forGetter(RenderFields::adjust),
+        VEC3_CODEC.optionalFieldOf("firstPersonOffset", Vec3.ZERO).forGetter(RenderFields::firstPersonOffset),
         ResourceLocation.CODEC.optionalFieldOf("texture").forGetter(RenderFields::texture),
         ResourceLocation.CODEC.optionalFieldOf("model").forGetter(RenderFields::model),
         ResourceLocation.CODEC.listOf().fieldOf("specialEffects").forGetter(RenderFields::specialEffects)
@@ -143,6 +148,7 @@ public record BladeStateData(
                 pair.getSecond().effectColor(),
                 pair.getSecond().effectColorInverse(),
                 pair.getSecond().adjust(),
+                pair.getSecond().firstPersonOffset(),
                 pair.getSecond().texture(),
                 pair.getSecond().model(),
                 pair.getSecond().specialEffects()
@@ -167,6 +173,7 @@ public record BladeStateData(
                     data.effectColor(),
                     data.effectColorInverse(),
                     data.adjust(),
+                    data.firstPersonOffset(),
                     data.texture(),
                     data.model(),
                     data.specialEffects()
@@ -181,7 +188,7 @@ public record BladeStateData(
     public BladeStateData withSpecialEffects(@Nullable List<ResourceLocation> effects) {
         return new BladeStateData(translationKey, baseAttackModifier, proudSoul, killCount, refine,
             broken, sealed, slashArtsKey, defaultBewitched, defaultSwordTypes, destructable, comboRoot, carryType,
-            effectColor, effectColorInverse, adjust, texture, model,
+            effectColor, effectColorInverse, adjust, firstPersonOffset, texture, model,
             effects != null ? effects : Collections.emptyList());
     }
 }
