@@ -23,7 +23,9 @@ param(
     [ValidateSet('minecraft','legacy')]
     [string]$HostTarget = 'minecraft',
     [ValidateSet('query','header')]
-    [string]$AuthMode = 'header'
+    [string]$AuthMode = 'header',
+    # CurseForge sits behind Cloudflare; direct uploads answer 403. Route curl through a local proxy.
+    [string]$Proxy = 'http://127.0.0.1:10809'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -88,8 +90,16 @@ if (-not $neoforgeVersion) { throw 'Could not resolve NeoForge modloader version
 $gameVersionIds = @([long]$gameVersion.id, [long]$clientVersion.id, [long]$serverVersion.id, [long]$neoforgeVersion.id)
 Write-Host ("[publish-curseforge] version ids = game: {0}, client: {1}, server: {2}, neoforge: {3}" -f $gameVersion.id, $clientVersion.id, $serverVersion.id, $neoforgeVersion.id)
 
+# Publish only the current version section so the CurseForge page is not flooded with history.
+$changelogPath = 'changelog.md'
+if (-not (Test-Path $changelogPath)) { $changelogPath = 'CHANGELOG.md' }
+$changelogText = [System.IO.File]::ReadAllText($changelogPath, [System.Text.UTF8Encoding]::new($false))
+$nextSection = $changelogText.IndexOf("`n# ")
+$changelogSegment = if ($nextSection -ge 0) { $changelogText.Substring(0, $nextSection).Trim() } else { $changelogText.Trim() }
+Write-Host ("[publish-curseforge] changelog segment: {0} chars" -f $changelogSegment.Length)
+
 $metadata = [ordered]@{
-    changelog               = 'Changelog WIP...'
+    changelog               = $changelogSegment
     changelogType           = 'markdown'
     displayName             = "[1.21.1] SlashBlade:Resharped - $modVersion"
     gameVersions            = $gameVersionIds
@@ -109,6 +119,7 @@ $displayUrl = $uploadUrl -replace [regex]::Escape($ct), '***'
 
 Write-Host '[publish-curseforge] Request summary:'
 Write-Host "  Host/Auth : $HostTarget / $AuthMode"
+Write-Host "  Proxy     : $(if ($Proxy) { $Proxy } else { 'none' })"
 Write-Host "  URL       : $displayUrl"
 Write-Host "  Jar       : $jar"
 Write-Host "  Metadata  : $metadata"
@@ -118,8 +129,11 @@ if ($DryRun) {
     exit 0
 }
 
-$curlArgs = @('-s', '-o', $respTmp, '-w', '%{http_code}', '-X', 'POST',
-    "-F", "metadata=<$metaTmp",
+$curlArgs = @('-s', '-o', $respTmp, '-w', '%{http_code}', '-X', 'POST')
+if ($Proxy) {
+    $curlArgs += @('-x', $Proxy)
+}
+$curlArgs += @("-F", "metadata=<$metaTmp",
     "-F", "file=@$jar",
     '-H', "User-Agent: $browserUA",
     '-H', 'Accept: application/json')
