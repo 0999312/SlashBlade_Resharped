@@ -111,9 +111,6 @@ repositories {
         url "https://cursemaven.com"
     }
 
-    maven {
-        url = "https://api.modrinth.com/maven"
-    }
 }
 
 dependencies {
@@ -124,7 +121,7 @@ dependencies {
 
     compileOnly           "org.projectlombok:lombok:1.18.38"
     annotationProcessor   "org.projectlombok:lombok:1.18.38"
-    compileOnly fg.deobf("maven.modrinth:acceleratedrendering:1.0.5-1.20.1-alpha")
+    implementation fg.deobf("curse.maven:accelerated-rendering-1314021:8448250")
 
     implementation fg.deobf("dev.kosmx.player-anim:player-animation-lib-forge:${project.player_anim}")
 
@@ -246,7 +243,9 @@ publisher {
     // For example: markdown.md, or "This is my changelog"
     // Or: https://raw.githubusercontent.com/hypherionmc/changelogs/changelog.md
     // Or https://gist.githubusercontent.com/hypherionmc/92f825d3c9337964cc77c9c8c9bf65e6/raw/ceeaaee5b98c688a23398864fe480b84796a1651/test_gist.md
-    setChangelog("Changelog WIP...")
+    // 只把 changelog.md 中当前版本那一段（首个 "# " 标题开始到下一个 "# " 之前）作为发布说明，
+    // 与 1.21.1 分支保持一致，避免整份历史把发布页塞满。
+    setChangelog(file('changelog.md').getText('UTF-8').split(/\r?\n(?=# )/, 2)[0].trim())
 
     // Required for Modrinth/GitHub
     setVersion("${project.version}")

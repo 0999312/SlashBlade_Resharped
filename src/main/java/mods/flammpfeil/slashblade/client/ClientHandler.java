@@ -9,9 +9,13 @@ import mods.flammpfeil.slashblade.client.renderer.model.BladeModelManager;
 import mods.flammpfeil.slashblade.client.renderer.model.BladeMotionManager;
 import mods.flammpfeil.slashblade.compat.playerAnim.PlayerAnimationOverrider;
 import mods.flammpfeil.slashblade.event.client.AdvancementsRecipeRenderer;
+import mods.flammpfeil.slashblade.event.client.BladeRuntimeSyncer;
+import mods.flammpfeil.slashblade.event.client.LayerSlashBladeInitEvent;
+import mods.flammpfeil.slashblade.event.client.SlashEffectRenderConsumerInitEvent;
 import mods.flammpfeil.slashblade.event.client.SneakingMotionCanceller;
 import mods.flammpfeil.slashblade.event.client.UserPoseOverrider;
 import mods.flammpfeil.slashblade.registry.SlashBladeItems;
+import mods.flammpfeil.slashblade.registry.combo.motion.RootMotionManager;
 import mods.flammpfeil.slashblade.registry.slashblade.SlashBladeDefinition;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.EntityRenderer;
@@ -20,6 +24,7 @@ import net.minecraft.client.renderer.item.ClampedItemPropertyFunction;
 import net.minecraft.client.renderer.item.ItemProperties;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
@@ -33,10 +38,13 @@ import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.registries.ForgeRegistries;
 import org.apache.logging.log4j.util.LoaderUtil;
 
+import java.io.IOException;
 import java.util.Objects;
+import java.util.Optional;
 
 @Mod.EventBusSubscriber(value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.MOD)
 @OnlyIn(Dist.CLIENT)
@@ -44,8 +52,27 @@ public class ClientHandler {
 
     @SubscribeEvent
     public static void doClientStuff(final FMLClientSetupEvent event) {
+        // 1.20.1 没有 SlashBlade.MOD_EVENT_BUS，扩展注入点走模组总线的 post
+        // 必须在建渲染层之前投递，否则 LayerMainBlade#initAsMainLayer 会拿到空注册表
+        FMLJavaModLoadingContext.get().getModEventBus().post(new LayerSlashBladeInitEvent());
+        FMLJavaModLoadingContext.get().getModEventBus().post(new SlashEffectRenderConsumerInitEvent());
+
         MinecraftForge.EVENT_BUS.register(BladeModelManager.getInstance());
         MinecraftForge.EVENT_BUS.register(BladeMotionManager.getInstance());
+
+        // 根运动 VMD 改为走客户端资源包（资源包可覆盖），而不是从 jar 里直读
+        RootMotionManager.getInstance().setOverrideStreamOpener(loc -> {
+            Optional<Resource> resource = Minecraft.getInstance().getResourceManager().getResource(loc);
+            if (resource.isEmpty()) {
+                return null;
+            }
+            try {
+                return resource.get().open();
+            } catch (IOException e) {
+                SlashBlade.LOGGER.warn("Failed to open root motion resource {}: {}", loc, e.getMessage());
+                return null;
+            }
+        });
 
         SneakingMotionCanceller.getInstance().register();
 
@@ -57,38 +84,45 @@ public class ClientHandler {
         LockonCircleRender.getInstance().register();
         AdvancementsRecipeRenderer.getInstance().register();
 
+        BladeRuntimeSyncer.getInstance().register();
+
+        LeftClickInputHandler.getInstance().register();
 
         RankRenderer.getInstance().register();
 
-        ItemProperties.register(SlashBladeItems.SLASHBLADE.get(), new ResourceLocation("slashblade:user"),
-                (ClampedItemPropertyFunction) (p_174564_, p_174565_, p_174566_, p_174567_) -> {
-                    BladeModel.user = p_174566_;
-                    return 0;
-                });
+        // ItemProperties 是客户端资源表，必须在主线程注册
+        event.enqueueWork(() -> {
+            ItemProperties.register(SlashBladeItems.SLASHBLADE.get(), new ResourceLocation("slashblade:user"),
+                    (ClampedItemPropertyFunction) (p_174564_, p_174565_, p_174566_, p_174567_) -> {
+                        BladeModel.user = p_174566_;
+                        return 0;
+                    });
 
-        ItemProperties.register(SlashBladeItems.SLASHBLADE_BAMBOO.get(), new ResourceLocation("slashblade:user"),
-                (ClampedItemPropertyFunction) (p_174564_, p_174565_, p_174566_, p_174567_) -> {
-                    BladeModel.user = p_174566_;
-                    return 0;
-                });
+            ItemProperties.register(SlashBladeItems.SLASHBLADE_BAMBOO.get(), new ResourceLocation("slashblade:user"),
+                    (ClampedItemPropertyFunction) (p_174564_, p_174565_, p_174566_, p_174567_) -> {
+                        BladeModel.user = p_174566_;
+                        return 0;
+                    });
 
-        ItemProperties.register(SlashBladeItems.SLASHBLADE_SILVERBAMBOO.get(), new ResourceLocation("slashblade:user"),
-                (ClampedItemPropertyFunction) (p_174564_, p_174565_, p_174566_, p_174567_) -> {
-                    BladeModel.user = p_174566_;
-                    return 0;
-                });
+            ItemProperties.register(SlashBladeItems.SLASHBLADE_SILVERBAMBOO.get(),
+                    new ResourceLocation("slashblade:user"),
+                    (ClampedItemPropertyFunction) (p_174564_, p_174565_, p_174566_, p_174567_) -> {
+                        BladeModel.user = p_174566_;
+                        return 0;
+                    });
 
-        ItemProperties.register(SlashBladeItems.SLASHBLADE_WHITE.get(), new ResourceLocation("slashblade:user"),
-                (ClampedItemPropertyFunction) (p_174564_, p_174565_, p_174566_, p_174567_) -> {
-                    BladeModel.user = p_174566_;
-                    return 0;
-                });
+            ItemProperties.register(SlashBladeItems.SLASHBLADE_WHITE.get(), new ResourceLocation("slashblade:user"),
+                    (ClampedItemPropertyFunction) (p_174564_, p_174565_, p_174566_, p_174567_) -> {
+                        BladeModel.user = p_174566_;
+                        return 0;
+                    });
 
-        ItemProperties.register(SlashBladeItems.SLASHBLADE_WOOD.get(), new ResourceLocation("slashblade:user"),
-                (ClampedItemPropertyFunction) (p_174564_, p_174565_, p_174566_, p_174567_) -> {
-                    BladeModel.user = p_174566_;
-                    return 0;
-                });
+            ItemProperties.register(SlashBladeItems.SLASHBLADE_WOOD.get(), new ResourceLocation("slashblade:user"),
+                    (ClampedItemPropertyFunction) (p_174564_, p_174565_, p_174566_, p_174567_) -> {
+                        BladeModel.user = p_174566_;
+                        return 0;
+                    });
+        });
 
     }
 
@@ -152,19 +186,20 @@ public class ClientHandler {
 //        addEntityLayer(event, EntityType.ZOMBIFIED_PIGLIN);
     }
 
-    @SuppressWarnings({"unchecked"})
+    @SuppressWarnings({"unchecked", "rawtypes"})
     public static void addPlayerLayer(EntityRenderersEvent.AddLayers evt, String skin) {
         EntityRenderer<? extends Player> renderer = evt.getSkin(skin);
 
         if (renderer instanceof LivingEntityRenderer livingRenderer) {
-            livingRenderer.addLayer(new LayerMainBlade<>(livingRenderer));
+            // initAsMainLayer：把注册表里所有扩展层绑到主层上，之后按 comboRoot 分派
+            livingRenderer.addLayer(new LayerMainBlade(livingRenderer).initAsMainLayer());
         }
     }
 
-    @SuppressWarnings({"unchecked"})
+    @SuppressWarnings({"unchecked", "rawtypes"})
     private static void addEntityLayer(EntityRenderersEvent.AddLayers evt, EntityRenderer<?> renderer) {
         if (renderer instanceof LivingEntityRenderer livingRenderer) {
-            livingRenderer.addLayer(new LayerMainBlade<>(livingRenderer));
+            livingRenderer.addLayer(new LayerMainBlade(livingRenderer).initAsMainLayer());
         }
     }
 

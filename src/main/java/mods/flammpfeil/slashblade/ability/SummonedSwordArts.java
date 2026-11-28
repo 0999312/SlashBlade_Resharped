@@ -28,8 +28,11 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
+import javax.annotation.Nullable;
+
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
 
@@ -150,7 +153,7 @@ public class SummonedSwordArts {
         }
     }
 
-    public Optional<Entity> findTarget(ServerPlayer sender, Entity lockedT) {
+    public Optional<Entity> findTarget(ServerPlayer sender, @Nullable Entity lockedT) {
         return Stream.of(Optional.ofNullable(lockedT),
                         RayTraceHelper
                                 .rayTrace(sender.level(), sender, sender.getEyePosition(1.0f), sender.getLookAngle(),
@@ -165,7 +168,8 @@ public class SummonedSwordArts {
                                     }
 
                                     if (target instanceof IShootable) {
-                                        isMatch = ((IShootable) target).getShooter() != sender;
+                                        // 已射出的弹射物若发射者是自己则不可锁定（1.21.1 用 Objects.equals 避免空指针）
+                                        isMatch = !Objects.equals(((IShootable) target).getShooter(), sender);
                                     }
 
                                     return isMatch;

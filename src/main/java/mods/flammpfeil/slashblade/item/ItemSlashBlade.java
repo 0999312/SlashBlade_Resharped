@@ -10,6 +10,7 @@ import mods.flammpfeil.slashblade.client.renderer.SlashBladeTEISR;
 import mods.flammpfeil.slashblade.data.tag.SlashBladeItemTags;
 import mods.flammpfeil.slashblade.entity.BladeItemEntity;
 import mods.flammpfeil.slashblade.event.SlashBladeEvent;
+import mods.flammpfeil.slashblade.event.handler.InputCommandEvent;
 import mods.flammpfeil.slashblade.init.DefaultResources;
 import mods.flammpfeil.slashblade.registry.ComboStateRegistry;
 import mods.flammpfeil.slashblade.registry.SlashBladeItems;
@@ -167,6 +168,24 @@ public class ItemSlashBlade extends SwordItem {
         return 72000;
     }
 
+    /**
+     * 在服务端触发一次瞬时点击脉冲事件（{@link InputCommand#L_CLICK} 或 {@link InputCommand#R_CLICK}），
+     * 使下游 {@link InputCommandEvent} 监听器（如预输入时间线流）能够精确区分每一次单次点击而不会粘连按住态。
+     *
+     * @param player       服务端玩家
+     * @param inputState   玩家输入状态
+     * @param clickCommand 点击脉冲指令
+     */
+    public static void fireClickCommandPulse(ServerPlayer player, IInputState inputState, InputCommand clickCommand) {
+        EnumSet<InputCommand> before = inputState.getCommands().clone();
+        before.remove(clickCommand);
+        EnumSet<InputCommand> withClick = before.clone();
+        withClick.add(clickCommand);
+        inputState.getLastPressTimes().put(clickCommand, player.level().getGameTime());
+        InputCommandEvent.onInputChange(player, inputState, before, withClick);
+        InputCommandEvent.onInputChange(player, inputState, withClick, before);
+    }
+
     @Override
     public @NotNull InteractionResultHolder<ItemStack> use(@NotNull Level worldIn, Player playerIn, @NotNull InteractionHand handIn) {
         ItemStack itemstack = playerIn.getItemInHand(handIn);
@@ -175,14 +194,23 @@ public class ItemSlashBlade extends SwordItem {
         }
         boolean result = itemstack.getCapability(BLADESTATE).map((state) -> {
 
-            playerIn.getCapability(INPUT_STATE).ifPresent((s) -> s.getCommands().add(InputCommand.R_CLICK));
+            IInputState inputState = playerIn.getCapability(INPUT_STATE).orElse(null);
+            if (inputState == null) {
+                return false;
+            }
 
-            ResourceLocation combo = state.progressCombo(playerIn);
+            if (playerIn instanceof ServerPlayer serverPlayer) {
+                fireClickCommandPulse(serverPlayer, inputState, InputCommand.R_CLICK);
+            }
 
-            playerIn.getCapability(INPUT_STATE).ifPresent((s) -> s.getCommands().remove(InputCommand.R_CLICK));
-
-            if (!combo.equals(ComboStateRegistry.NONE.getId())) {
-                playerIn.swing(handIn);
+            inputState.getCommands().add(InputCommand.R_CLICK);
+            try {
+                ResourceLocation combo = state.progressCombo(playerIn);
+                if (!Objects.equals(combo, ComboStateRegistry.NONE.getId())) {
+                    playerIn.swing(handIn);
+                }
+            } finally {
+                inputState.getCommands().remove(InputCommand.R_CLICK);
             }
 
             return true;
@@ -197,12 +225,28 @@ public class ItemSlashBlade extends SwordItem {
         Optional<ISlashBladeState> stateHolder = itemstack.getCapability(BLADESTATE)
                 .filter((state) -> !state.onClick());
 
+        if (stateHolder.isPresent() && stateHolder.get().acceptsLeftClickCombo(playerIn)) {
+            // 左键连招开启时，点击脉冲由客户端 LeftClickInputHandler 经 LeftClickComboMessage 派发，
+            // 此处直接返回 true 阻断原版攻击，避免同一次点击被推进两次。
+            return true;
+        }
+
         stateHolder.ifPresent((state) -> {
-            playerIn.getCapability(INPUT_STATE).ifPresent((s) -> s.getCommands().add(InputCommand.L_CLICK));
+            IInputState inputState = playerIn.getCapability(INPUT_STATE).orElse(null);
+            if (inputState == null) {
+                return;
+            }
 
-            state.progressCombo(playerIn);
+            if (playerIn instanceof ServerPlayer serverPlayer) {
+                fireClickCommandPulse(serverPlayer, inputState, InputCommand.L_CLICK);
+            }
 
-            playerIn.getCapability(INPUT_STATE).ifPresent((s) -> s.getCommands().remove(InputCommand.L_CLICK));
+            inputState.getCommands().add(InputCommand.L_CLICK);
+            try {
+                state.progressCombo(playerIn);
+            } finally {
+                inputState.getCommands().remove(InputCommand.L_CLICK);
+            }
         });
 
         return stateHolder.isPresent();

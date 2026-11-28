@@ -203,5 +203,31 @@
     "attribute.name.generic.slashblade_damage": "拔刀剑伤害系数",
 
     "emi.category.slashblade.shaped_blade": "拔刀剑合成",
-    "emi.category.slashblade.slashblade_smithing": "拔刀剑锻造"
+    "emi.category.slashblade.slashblade_smithing": "拔刀剑锻造",
+
+    "slash_art.slashblade.none.desc": "没有拔刀术",
+    "slash_art.slashblade.judgement_cut.desc": "微微后退并在准心处召唤球体，对周围敌人造成多段魔法伤害。",
+    "slash_art.slashblade.sakura_end.desc": "朝面向方向连续放出两段斩击。",
+    "slash_art.slashblade.void_slash.desc": "短暂蓄力后大范围横扫，收刀时对周围敌人造成巨额魔法伤害。",
+    "slash_art.slashblade.circle_slash.desc": "以自身为中心进行 360 度横扫，造成 4 段物理伤害。",
+    "slash_art.slashblade.drive_vertical.desc": "朝面向方向进行居合斩并放出幻影刃，对路径上的敌人造成一次魔法伤害。",
+    "slash_art.slashblade.drive_horizontal.desc": "朝面向方向斩击并放出幻影刃，对路径上的敌人造成一次魔法伤害。",
+    "slash_art.slashblade.wave_edge.desc": "朝面向方向进行居合斩并放出多道幻影刃，对路径上的敌人造成多段魔法伤害。",
+    "slash_art.slashblade.piercing.desc": "短暂蓄力后向前突刺，对路径上的敌人造成一次物理伤害；以「快速释放」触发时改为瞬间短距离突刺。",
+    "se.slashblade.wither_edge.desc": "若玩家当前经验等级不足，则对玩家施加 5 秒凋零 II。\n若玩家当前经验等级足够，则对攻击目标施加 5 秒凋零 II。",
+    "slashblade.koseki.desc": "将「无名」放置于刀挂台上，使其被凋灵生成时产生的爆炸波及，「无名」便会化作枯石大刀。",
+
+    "jei.category.slashblade.slash_arts": "拔刀术",
+    "jei.category.slashblade.special_effect": "特殊效果",
+    "jei.category.slashblade.special_effect.request_level": "需要经验等级：%s",
+    "jei.category.slashblade.special_effect.no_request_level": "无等级需求",
+    "jei.category.slashblade.special_effect.copiable": "可复制",
+    "jei.category.slashblade.special_effect.uncopiable": "不可复制",
+    "jei.category.slashblade.special_effect.removable": "可移除",
+    "jei.category.slashblade.special_effect.unremovable": "不可移除",
+    "jei.category.slashblade.entity_drop_entry": "实体掉落",
+    "jei.category.slashblade.entity_drop_entry.chance": "%s%%",
+    "jei.category.slashblade.entity_drop_entry.chance.tip": "掉落概率",
+    "jei.category.slashblade.entity_drop_entry.need_slash_blade": "需要使用拔刀剑击杀",
+    "jei.category.slashblade.special_blade_desc_data": "特殊拔刀剑描述"
 }

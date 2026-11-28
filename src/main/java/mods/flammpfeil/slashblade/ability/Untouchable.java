@@ -97,9 +97,10 @@ public class Untouchable {
 
                     filterd.forEach(entity::removeEffect);
 
+                    // 恢复为记录时的生命值（1.21.1 为 entity.getHealth() < storedHealth 才回填）
                     float storedHealth = ef.getStoredHealth();
-                    if (ef.getStoredHealth() < storedHealth) {
-                        entity.setHealth(ef.getStoredHealth());
+                    if (entity.getHealth() < storedHealth) {
+                        entity.setHealth(storedHealth);
                     }
                 }
             });
@@ -123,8 +124,8 @@ public class Untouchable {
                 filterd.forEach(entity::removeEffect);
 
                 float storedHealth = ef.getStoredHealth();
-                if (ef.getStoredHealth() < storedHealth) {
-                    entity.setHealth(ef.getStoredHealth());
+                if (entity.getHealth() < storedHealth) {
+                    entity.setHealth(storedHealth);
                 }
             }
         });

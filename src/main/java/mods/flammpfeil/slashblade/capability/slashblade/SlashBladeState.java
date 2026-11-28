@@ -90,6 +90,8 @@ public class SlashBladeState implements ISlashBladeState {
     protected boolean effectColorInverse;// SummonedSwordColorInverse
     protected Optional<Vec3> adjust = Optional.empty();// adjustXYZ
 
+    protected Vec3 firstPersonOffset = Vec3.ZERO; // firstPersonOffsetXYZ
+
     protected Optional<ResourceLocation> texture = Optional.empty(); // TextureName
     protected Optional<ResourceLocation> model = Optional.empty();// ModelName
 
@@ -101,6 +103,20 @@ public class SlashBladeState implements ISlashBladeState {
     protected int proudSoul = 0;
 
     protected boolean isEmpty = true;
+
+    /** 该刀断刀（耐久耗尽）时是否销毁物品 */
+    protected boolean destructable = false; // destructable
+
+    /** 声明式默认剑种，保存为 {@link mods.flammpfeil.slashblade.item.SwordType} 枚举名 */
+    protected List<String> defaultSwordTypes = new ArrayList<>(); // defaultSwordTypes
+
+    /**
+     * 时间线动作游标。
+     *
+     * @deprecated 已迁移至实体 persistentData（{@code ComboState.LAST_PROCESSED_TICK_KEY}）
+     */
+    @Deprecated
+    protected long lastProcessedComboTick = -1L;
 
     public SlashBladeState(ItemStack blade) {
         if (!blade.isEmpty()) {
@@ -236,6 +252,26 @@ public class SlashBladeState implements ISlashBladeState {
     }
 
     @Override
+    public boolean isDestructable() {
+        return destructable;
+    }
+
+    @Override
+    public void setDestructable(boolean destructable) {
+        this.destructable = destructable;
+    }
+
+    @Override
+    public @NotNull List<String> getDefaultSwordTypes() {
+        return defaultSwordTypes;
+    }
+
+    @Override
+    public void setDefaultSwordTypes(List<String> defaultSwordTypes) {
+        this.defaultSwordTypes = defaultSwordTypes != null ? defaultSwordTypes : new ArrayList<>();
+    }
+
+    @Override
     public @NotNull String getTranslationKey() {
         return translationKey;
     }
@@ -287,6 +323,16 @@ public class SlashBladeState implements ISlashBladeState {
     }
 
     @Override
+    public @NotNull Vec3 getFirstPersonOffset() {
+        return firstPersonOffset;
+    }
+
+    @Override
+    public void setFirstPersonOffset(Vec3 firstPersonOffset) {
+        this.firstPersonOffset = firstPersonOffset != null ? firstPersonOffset : Vec3.ZERO;
+    }
+
+    @Override
     public @NotNull Optional<ResourceLocation> getTexture() {
         return texture;
     }
@@ -314,6 +360,18 @@ public class SlashBladeState implements ISlashBladeState {
     @Override
     public void setTargetEntityId(int id) {
         targetEntityId = id;
+    }
+
+    @Override
+    @Deprecated
+    public long getLastProcessedComboTick() {
+        return this.lastProcessedComboTick;
+    }
+
+    @Override
+    @Deprecated
+    public void setLastProcessedComboTick(long tick) {
+        this.lastProcessedComboTick = tick;
     }
 
     @Override
@@ -359,7 +417,8 @@ public class SlashBladeState implements ISlashBladeState {
 
     @Override
     public void setDamage(int damage) {
-        this.damage = Math.max(0, damage);
+        // 负值为不可毁哨兵，按原值保留，不做下限归一化
+        this.damage = damage;
     }
 
     @Override
@@ -380,16 +439,20 @@ public class SlashBladeState implements ISlashBladeState {
     }
 
     @Override
-    public void setSpecialEffects(ListTag list) {
+    public Optional<List<ResourceLocation>> setSpecialEffects(ListTag list) {
+        if (list == null) {
+            return Optional.empty();
+        }
         List<ResourceLocation> result = new ArrayList<>();
         list.forEach(tag -> {
             ResourceLocation se = ResourceLocation.tryParse(tag.getAsString());
-            if (SpecialEffectsRegistry.REGISTRY.get().containsKey(se)) {
+            // 未注册或无法解析的条目一律过滤，避免旧存档/旧资源包导致抛异常
+            if (se != null && SpecialEffectsRegistry.REGISTRY.get().containsKey(se)) {
                 result.add(se);
             }
-
         });
         this.specialEffects = result;
+        return Optional.of(result);
     }
 
     @Override

@@ -7,6 +7,8 @@ import net.minecraft.core.Registry;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 
 import java.util.Objects;
 
@@ -42,6 +44,21 @@ public class SpecialEffect {
 
     public static boolean isEffective(SpecialEffect se, int level) {
         return se.requestLevel <= level;
+    }
+
+    /**
+     * 指定实体当前是否满足该特殊效果的等级要求。
+     * <p>
+     * 仅玩家拥有经验等级，非玩家实体一律返回 {@code false}。
+     *
+     * @param user 持有者实体
+     * @return 玩家经验等级 {@code >= requestLevel} 时返回 {@code true}
+     */
+    public boolean isEffective(Entity user) {
+        if (!(user instanceof Player player)) {
+            return false;
+        }
+        return this.requestLevel <= player.experienceLevel;
     }
 
     public static boolean isEffective(ResourceLocation id, int level) {

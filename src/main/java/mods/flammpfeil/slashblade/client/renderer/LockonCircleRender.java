@@ -11,19 +11,29 @@ import mods.flammpfeil.slashblade.util.InputCommand;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.client.event.RenderLivingEvent;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
+import javax.annotation.Nullable;
 import java.awt.*;
 import java.util.Optional;
 
+/**
+ * 锁定圆环渲染 + 锁视角。
+ * <p>
+ * 1.21.1 把「潜行锁定目标时看向目标」从服务端的 {@code LockOnManager} 挪到了客户端
+ * 渲染帧里（此处 {@link #onEntityUpdate}），避免服务端改朝向造成的抖动与网络负担。
+ */
 public class LockonCircleRender {
     private static final class SingletonHolder {
         private static final LockonCircleRender instance = new LockonCircleRender();
@@ -43,22 +53,104 @@ public class LockonCircleRender {
     static final ResourceLocation modelLoc = new ResourceLocation("slashblade", "model/util/lockon.obj");
     static final ResourceLocation textureLoc = new ResourceLocation("slashblade", "model/util/lockon.png");
 
+    /** 当前锁定的目标；渲染圆环时用它做匹配，避免每帧重复解析刀状态。 */
+    @Nullable
+    private static Entity cachedLockOnTarget;
+
+    @Nullable
+    public static Entity getCachedLockOnTarget() {
+        return cachedLockOnTarget;
+    }
+
+    /**
+     * 每渲染帧把玩家朝向插值到锁定目标。
+     * <p>
+     * 1.20.1 没有 {@code RenderFrameEvent}，用 {@code RenderTickEvent} 的 START 阶段代替，
+     * 时机同样在实体渲染之前。
+     */
     @SubscribeEvent
-    public void onRenderLiving(RenderLivingEvent<?, ?> event) {
+    public void onEntityUpdate(TickEvent.RenderTickEvent event) {
+        if (event.phase != TickEvent.Phase.START) {
+            return;
+        }
+
+        final Minecraft mc = Minecraft.getInstance();
+        Player player = mc.player;
+        if (player == null) {
+            return;
+        }
+
+        ItemStack stack = player.getMainHandItem();
+
+        if (!(stack.getItem() instanceof ItemSlashBlade)) {
+            cachedLockOnTarget = null;
+            return;
+        }
+
+        if (player.getCapability(CapabilityInputState.INPUT_STATE)
+                .filter(input -> input.getCommands().contains(InputCommand.SNEAK)).isEmpty()) {
+            cachedLockOnTarget = null;
+            return;
+        }
+
+        Entity target = stack.getCapability(ItemSlashBlade.BLADESTATE)
+                .map(s -> s.getTargetEntity(player.level())).orElse(null);
+
+        if (target == null || !target.isAlive()) {
+            cachedLockOnTarget = null;
+            return;
+        }
+
+        cachedLockOnTarget = target;
+
+        float partialTicks = mc.getFrameTime();
+
+        float oldYawHead = player.getYHeadRot();
+        float oldYawOffset = player.yBodyRot;
+        float oldPitch = player.getXRot();
+        float oldYaw = player.getYRot();
+
+        float prevYawHead = player.yHeadRotO;
+        float prevYawOffset = player.yBodyRotO;
+        float prevYaw = player.yRotO;
+        float prevPitch = player.xRotO;
+
+        player.lookAt(EntityAnchorArgument.Anchor.EYES, target.position().add(0, target.getEyeHeight() / 2.0, 0));
+
+        // 朝向变化的越快，插值步长越小，避免瞬间甩头
+        float step = 0.125f * partialTicks;
+        step *= (float) Math.min(1.0f, Math.abs(Mth.wrapDegrees(oldYaw - player.getYRot()) * 0.5));
+
+        float newYaw = player.getYRot();
+
+        player.setXRot(Mth.rotLerp(step, oldPitch, player.getXRot()));
+        player.setYRot(Mth.rotLerp(step, oldYaw, newYaw));
+        player.setYHeadRot(Mth.rotLerp(step, oldYawHead, newYaw));
+        player.yBodyRot = oldYawOffset;
+
+        // 回填插值起点，保证插值连续，且不把「本帧强行转到的朝向」当成上一帧朝向
+        player.yBodyRotO = prevYawOffset;
+        player.yHeadRotO = prevYawHead;
+        player.yRotO = prevYaw;
+        player.xRotO = prevPitch;
+    }
+
+    @SubscribeEvent
+    public void onRenderLiving(RenderLivingEvent.Post<?, ?> event) {
         final Minecraft minecraftInstance = Minecraft.getInstance();
         Player player = minecraftInstance.player;
         if (player == null) {
             return;
         }
-        if (player.getCapability(CapabilityInputState.INPUT_STATE)
-                .filter(input -> input.getCommands().contains(InputCommand.SNEAK)).isEmpty()) {
+
+        if (cachedLockOnTarget == null || !cachedLockOnTarget.isAlive()
+                || event.getEntity() != cachedLockOnTarget) {
             return;
         }
 
         ItemStack stack = player.getMainHandItem();
-        Level level = player.level();
         Optional<Color> effectColor = stack.getCapability(ItemSlashBlade.BLADESTATE)
-                .filter(s -> event.getEntity().equals(s.getTargetEntity(level))).map(ISlashBladeState::getEffectColor);
+                .map(ISlashBladeState::getEffectColor);
 
         if (effectColor.isEmpty()) {
             return;
@@ -89,7 +181,6 @@ public class LockonCircleRender {
         poseStack.translate(offset.x(), offset.y(), offset.z());
 
         poseStack.mulPose(renderer.entityRenderDispatcher.cameraOrientation());
-        // poseStack.scale(-0.025F, -0.025F, 0.025F);
 
         float scale = 0.0025f;
         poseStack.scale(scale, -scale, scale);
@@ -108,7 +199,8 @@ public class LockonCircleRender {
                 BladeRenderState.MAX_LIGHT);
         {
             poseStack.pushPose();
-            poseStack.translate(0, 0, health * 10.0f);
+            // 血量越低，遮罩往上露出的部分越多
+            poseStack.translate(0, 0, (1.0f - health) * 10.0f);
             BladeRenderState.setCol(new Color(0x20000000, true));
             BladeRenderState.renderOverridedLuminousDepthWrite(ItemStack.EMPTY, model, mask, resourceTexture, poseStack,
                     buffer, BladeRenderState.MAX_LIGHT);

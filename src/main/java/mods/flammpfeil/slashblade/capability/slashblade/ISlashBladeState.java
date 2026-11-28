@@ -31,6 +31,7 @@ import net.minecraftforge.common.util.INBTSerializable;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.awt.*;
+import java.util.List;
 import java.util.*;
 
 public interface ISlashBladeState extends INBTSerializable<CompoundTag> {
@@ -45,8 +46,11 @@ public interface ISlashBladeState extends INBTSerializable<CompoundTag> {
         tag.putFloat("fallDecreaseRate", this.getFallDecreaseRate());
         tag.putFloat("AttackAmplifier", this.getAttackAmplifier());
         tag.putString("currentCombo", this.getComboSeq().toString());
-        tag.putInt("Damage", this.getDamage());
-        tag.putInt("maxDamage", this.getMaxDamage());
+        // 不毁刀（UNBREAKABLE / maxDamage<=0 / 负耐久）以 Damage=-1 + maxDamage=0 的哨兵写回，
+        // 反序列化时原样还原，不再归一化为 0 或正数。
+        boolean indestructible = this.isIndestructible();
+        tag.putInt("Damage", indestructible ? -1 : this.getDamage());
+        tag.putInt("maxDamage", indestructible ? 0 : this.getMaxDamage());
         tag.putInt("proudSoul", this.getProudSoulCount());
         tag.putBoolean("isBroken", this.isBroken());
 
@@ -63,6 +67,12 @@ public interface ISlashBladeState extends INBTSerializable<CompoundTag> {
         tag.putString("SpecialAttackType",
                 Objects.requireNonNull(Optional.ofNullable(this.getSlashArtsKey()).orElse(SlashArtsRegistry.JUDGEMENT_CUT.getId())).toString());
         tag.putBoolean("isDefaultBewitched", this.isDefaultBewitched());
+        tag.putBoolean("destructable", this.isDestructable());
+        ListTag defaultSwordTypes = new ListTag();
+        if (this.getDefaultSwordTypes() != null) {
+            this.getDefaultSwordTypes().forEach(name -> defaultSwordTypes.add(StringTag.valueOf(name)));
+        }
+        tag.put("defaultSwordTypes", defaultSwordTypes);
         tag.putString("translationKey", this.getTranslationKey());
 
         // render info
@@ -70,6 +80,7 @@ public interface ISlashBladeState extends INBTSerializable<CompoundTag> {
         tag.putInt("SummonedSwordColor", this.getColorCode());
         tag.putBoolean("SummonedSwordColorInverse", this.isEffectColorInverse());
         tag.put("adjustXYZ", NBTHelper.newDoubleNBTList(this.getAdjust()));
+        tag.put("firstPersonOffsetXYZ", NBTHelper.newDoubleNBTList(this.getFirstPersonOffset()));
 
         this.getTexture().ifPresent(loc -> tag.putString("TextureName", loc.toString()));
         this.getModel().ifPresent(loc -> tag.putString("ModelName", loc.toString()));
@@ -116,6 +127,18 @@ public interface ISlashBladeState extends INBTSerializable<CompoundTag> {
 
         this.setSlashArtsKey(ResourceLocation.tryParse(tag.getString("SpecialAttackType")));
         this.setDefaultBewitched(tag.getBoolean("isDefaultBewitched"));
+        this.setDestructable(tag.getBoolean("destructable"));
+        if (tag.contains("defaultSwordTypes", 9)) {
+            ListTag defaultSwordTypes = tag.getList("defaultSwordTypes", 8);
+            List<String> names = new ArrayList<>();
+            for (int i = 0; i < defaultSwordTypes.size(); i++) {
+                String name = defaultSwordTypes.getString(i);
+                if (!name.isEmpty()) {
+                    names.add(name);
+                }
+            }
+            this.setDefaultSwordTypes(names);
+        }
 
         this.setTranslationKey(tag.getString("translationKey"));
 
@@ -125,6 +148,9 @@ public interface ISlashBladeState extends INBTSerializable<CompoundTag> {
         this.setColorCode(tag.getInt("SummonedSwordColor"));
         this.setEffectColorInverse(tag.getBoolean("SummonedSwordColorInverse"));
         this.setAdjust(NBTHelper.getVector3d(tag, "adjustXYZ"));
+        if (tag.contains("firstPersonOffsetXYZ")) {
+            this.setFirstPersonOffset(NBTHelper.getVector3d(tag, "firstPersonOffsetXYZ"));
+        }
 
         if (tag.contains("TextureName")) {
             this.setTexture(new ResourceLocation(tag.getString("TextureName")));
@@ -223,6 +249,26 @@ public interface ISlashBladeState extends INBTSerializable<CompoundTag> {
 
     void setDefaultBewitched(boolean defaultBewitched);
 
+    /**
+     * 该刀被击碎（耐久耗尽）时是否销毁物品。
+     *
+     * @return {@code true} 表示断刀即消失
+     */
+    boolean isDestructable();
+
+    void setDestructable(boolean destructable);
+
+    /**
+     * 声明式默认剑种（由刀定义 {@code sword_type} 写入，BROKEN / SEALED 等为永久种型）。
+     * <p>
+     * 1.20.1 以 {@link SwordType} 枚举名保存，反序列化与合并时做安全解析，未知名忽略。
+     *
+     * @return 枚举名列表，默认空列表
+     */
+    List<String> getDefaultSwordTypes();
+
+    void setDefaultSwordTypes(List<String> defaultSwordTypes);
+
     @Nonnull
     String getTranslationKey();
 
@@ -255,6 +301,31 @@ public interface ISlashBladeState extends INBTSerializable<CompoundTag> {
 
     void setAdjust(Vec3 adjust);
 
+    /**
+     * 第一人称手持时刀模型的整体偏移。
+     *
+     * @return 偏移向量，默认 {@link Vec3#ZERO}
+     */
+    @Nonnull
+    default Vec3 getFirstPersonOffset() {
+        return Vec3.ZERO;
+    }
+
+    default void setFirstPersonOffset(Vec3 firstPersonOffset) {
+    }
+
+    /**
+     * 是否为不可毁刀（不消耗耐久）。
+     * <p>
+     * 状态层判定：最大耐久 {@code <= 0}，或伤害值为负数（旧存档负耐久哨兵）。
+     * 物品层的 {@code Unbreakable} 标签判定见 {@link CapabilitySlashBlade#isIndestructible(net.minecraft.world.item.ItemStack)}。
+     *
+     * @return {@code true} 表示不可毁
+     */
+    default boolean isIndestructible() {
+        return this.getMaxDamage() <= 0 || this.getDamage() < 0;
+    }
+
     @Nonnull
     Optional<ResourceLocation> getTexture();
 
@@ -268,6 +339,20 @@ public interface ISlashBladeState extends INBTSerializable<CompoundTag> {
     int getTargetEntityId();
 
     void setTargetEntityId(int id);
+
+    /**
+     * @deprecated 时间线动作游标已迁移至实体 {@code persistentData}
+     *             （见 {@link ComboState#LAST_PROCESSED_TICK_KEY}），此处仅为 API 兼容保留。
+     */
+    @Deprecated
+    long getLastProcessedComboTick();
+
+    /**
+     * @deprecated 时间线动作游标已迁移至实体 {@code persistentData}
+     *             （见 {@link ComboState#LAST_PROCESSED_TICK_KEY}），此处仅为 API 兼容保留。
+     */
+    @Deprecated
+    void setLastProcessedComboTick(long tick);
 
     @Nullable
     default Entity getTargetEntity(Level world) {
@@ -313,13 +398,15 @@ public interface ISlashBladeState extends INBTSerializable<CompoundTag> {
         var event = new SlashBladeEvent.NextComboEvent(user.getMainHandItem(), this, user, current.getNext(user));
         MinecraftForge.EVENT_BUS.post(event);
         ResourceLocation next = event.getNextCombo();
-        if(event.isCanceled())
-        	return ComboStateRegistry.NONE.getId();
         if (!next.equals(ComboStateRegistry.NONE.getId()) && next.equals(currentloc)) {
             return ComboStateRegistry.NONE.getId();
         }
 
-        ResourceLocation rootNext = Objects.requireNonNull(ComboStateRegistry.REGISTRY.get().getValue(getComboRoot())).getNext(user);
+        ComboState comboRoot = ComboStateRegistry.REGISTRY.get().getValue(getComboRoot());
+        ResourceLocation rootNext = null;
+        if (comboRoot != null) {
+            rootNext = comboRoot.getNext(user);
+        }
         ComboState nextCS = ComboStateRegistry.REGISTRY.get().getValue(next);
         ComboState rootNextCS = ComboStateRegistry.REGISTRY.get().getValue(rootNext);
         ResourceLocation resolved = null;
@@ -338,6 +425,24 @@ public interface ISlashBladeState extends INBTSerializable<CompoundTag> {
 
     default ResourceLocation progressCombo(LivingEntity user) {
         return progressCombo(user, false);
+    }
+
+    /**
+     * 判断当前刀或当前连招状态是否启用原生左键连招脉冲通道。
+     *
+     * @param user 持刀实体
+     * @return {@code true} 表示启用原生左键连招通道
+     */
+    default boolean acceptsLeftClickCombo(LivingEntity user) {
+        if (this.isBroken() || this.isSealed()) {
+            return false;
+        }
+        ComboState comboRoot = ComboStateRegistry.REGISTRY.get().getValue(this.getComboRoot());
+        if (comboRoot != null && comboRoot.isLeftClickCombo()) {
+            return true;
+        }
+        ComboState current = ComboStateRegistry.REGISTRY.get().getValue(this.resolvCurrentComboState(user));
+        return current != null && current.isLeftClickCombo();
     }
 
     default ResourceLocation doChargeAction(LivingEntity user, int elapsed) {
@@ -409,17 +514,23 @@ public interface ISlashBladeState extends INBTSerializable<CompoundTag> {
     }
 
     default void updateComboSeq(LivingEntity entity, ResourceLocation loc) {
-        BladeMotionEvent event = new BladeMotionEvent(entity, loc);
-        MinecraftForge.EVENT_BUS.post(event);
-        if (event.isCanceled()) {
+        if (!applyComboSeq(entity, loc, entity.level().getGameTime())) {
             return;
         }
-        this.setComboSeq(event.getCombo());
-        this.setLastActionTime(entity.level().getGameTime());
-        ComboState cs = ComboStateRegistry.REGISTRY.get().getValue(event.getCombo());
+        ComboState cs = ComboStateRegistry.REGISTRY.get().getValue(this.getComboSeq());
         if (cs != null) {
-            cs.clickAction(event.getEntity());
+            cs.clickAction(entity);
         }
+    }
+
+    /**
+     * 以当前 {@code lastActionTime} 为动作起始时间，仅同步连招序列而不重置时间线游标之外的点击动作。
+     *
+     * @param entity 持刀实体
+     * @param loc    目标连招 ID
+     */
+    default void synchronizeComboSeq(LivingEntity entity, ResourceLocation loc) {
+        applyComboSeq(entity, loc, this.getLastActionTime());
     }
 
     default ResourceLocation resolvCurrentComboState(LivingEntity user) {
@@ -429,7 +540,21 @@ public interface ISlashBladeState extends INBTSerializable<CompoundTag> {
         return resolvCurrentComboStateTicks(user).getValue();
     }
 
+    /**
+     * 只读地推演当前连招序列推进后的结果（不修改状态、不重置时间线游标）。
+     *
+     * @param user 持刀实体
+     * @return tick 与连招 ID 的组合
+     */
+    default Map.Entry<Integer, ResourceLocation> peekCurrentComboStateTicks(LivingEntity user) {
+        return resolveCurrentComboStateTicks(user, false);
+    }
+
     default Map.Entry<Integer, ResourceLocation> resolvCurrentComboStateTicks(LivingEntity user) {
+        return resolveCurrentComboStateTicks(user, true);
+    }
+
+    private Map.Entry<Integer, ResourceLocation> resolveCurrentComboStateTicks(LivingEntity user, boolean updateState) {
         ResourceLocation current = ComboStateRegistry.REGISTRY.get().containsKey(getComboSeq()) ? getComboSeq()
                 : ComboStateRegistry.NONE.getId();
         ComboState currentCS = ComboStateRegistry.REGISTRY.get().getValue(current) != null
@@ -438,23 +563,51 @@ public interface ISlashBladeState extends INBTSerializable<CompoundTag> {
         int time = (int) TimeValueHelper.getMSecFromTicks(getElapsedTime(user));
 
         if (currentCS != null) {
-            if (current != null) {
-                while (!current.equals(ComboStateRegistry.NONE.getId()) && currentCS.getTimeoutMS() < time) {
-                    time -= currentCS.getTimeoutMS();
+            while (!current.equals(ComboStateRegistry.NONE.getId()) && currentCS.getTimeoutMS() < time) {
+                time -= currentCS.getTimeoutMS();
 
+                if (updateState) {
                     var event = new SlashBladeEvent.NextOfTimeOutComboEvent(user.getMainHandItem(), this, user, currentCS.getNextOfTimeout(user));
                     MinecraftForge.EVENT_BUS.post(event);
                     current = event.getNextCombo();
-                    if(event.isCanceled())
-                    	current = ComboStateRegistry.NONE.getId();
-                    
                     this.updateComboSeq(user, current);
+                } else {
+                    current = currentCS.getNextOfTimeout(user);
+                }
+                currentCS = ComboStateRegistry.REGISTRY.get().getValue(current);
+                if (currentCS == null) {
+                    current = ComboStateRegistry.NONE.getId();
+                    currentCS = ComboStateRegistry.NONE.get();
                 }
             }
         }
 
         int ticks = (int) TimeValueHelper.getTicksFromMSec(time);
         return new AbstractMap.SimpleImmutableEntry<>(ticks, current);
+    }
+
+    /**
+     * 应用连招序列切换：仅在服务端生效，发布 {@link BladeMotionEvent}，写入连招与动作起始时间，
+     * 并清除实体上的时间线游标以让新动作的时间线从头播放。
+     *
+     * @param entity     持刀实体
+     * @param loc        目标连招 ID，{@code null} 表示不切换
+     * @param actionTime 新的动作起始时间
+     * @return 是否实际发生了切换
+     */
+    private boolean applyComboSeq(LivingEntity entity, @Nullable ResourceLocation loc, long actionTime) {
+        if (loc == null || entity.level().isClientSide) {
+            return false;
+        }
+        BladeMotionEvent event = new BladeMotionEvent(entity, loc, actionTime);
+        MinecraftForge.EVENT_BUS.post(event);
+        if (event.isCanceled()) {
+            return false;
+        }
+        this.setComboSeq(event.getCombo());
+        this.setLastActionTime(event.getActionTime());
+        entity.getPersistentData().remove(ComboState.LAST_PROCESSED_TICK_KEY);
+        return true;
     }
 
     ResourceLocation getComboRoot();
@@ -471,7 +624,15 @@ public interface ISlashBladeState extends INBTSerializable<CompoundTag> {
 
     Collection<ResourceLocation> getSpecialEffects();
 
-    void setSpecialEffects(ListTag list);
+    /**
+     * 从 NBT 字符串列表回填特殊效果。
+     * <p>
+     * 未注册或格式非法的 {@link ResourceLocation} 一律被过滤掉，不再抛异常。
+     *
+     * @param list NBT 字符串列表
+     * @return 实际生效的特殊效果列表；列表为 {@code null} 时返回 {@link Optional#empty()}
+     */
+    Optional<List<ResourceLocation>> setSpecialEffects(ListTag list);
 
     boolean addSpecialEffect(ResourceLocation se);
 

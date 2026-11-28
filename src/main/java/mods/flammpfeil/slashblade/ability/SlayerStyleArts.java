@@ -35,6 +35,7 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.Objects;
 import java.util.Set;
 
 public class SlayerStyleArts {
@@ -144,7 +145,7 @@ public class SlayerStyleArts {
     public boolean handleForwardSprintSneak(ServerPlayer sender, Level worldIn) {
         return sender.getMainHandItem().getCapability(ItemSlashBlade.BLADESTATE).map(state -> {
             Entity tmpTarget = state.getTargetEntity(worldIn);
-            Entity target = (tmpTarget != null && tmpTarget.getParts() != null && tmpTarget.getParts().length > 0)
+            Entity target = (tmpTarget != null && tmpTarget.isMultipartEntity() && tmpTarget.getParts().length > 0)
                     ? tmpTarget.getParts()[0] : tmpTarget;
 
             if (target == null
@@ -220,8 +221,8 @@ public class SlayerStyleArts {
     }
 
     public void applyBasicTrickEffects(ServerPlayer sender) {
+        // 1.21.1 已移除对 isChangingDimension 的手动置位，这里同步删除，避免残留的维度切换标记
         Untouchable.setUntouchable(sender, TRICK_ACTION_UNTOUCHABLE_TIME);
-        sender.isChangingDimension = true;
 
     }
 
@@ -260,7 +261,7 @@ public class SlayerStyleArts {
     }
 
     public boolean executeAirTrick(ServerPlayer sender, Level worldIn, Entity target, ISlashBladeState state) {
-        if (target == sender.getLastHurtMob() && sender.tickCount < sender.getLastHurtMobTimestamp() + 100) {
+        if (target.equals(sender.getLastHurtMob()) && sender.tickCount < sender.getLastHurtMobTimestamp() + 100) {
             LivingEntity hitEntity = sender.getLastHurtMob();
             if (hitEntity != null) {
                 SlayerStyleArts.doTeleport(sender, hitEntity);
@@ -281,7 +282,7 @@ public class SlayerStyleArts {
             protected void onHitEntity(EntityHitResult entityHitResult) {
                 super.onHitEntity(entityHitResult);
                 LivingEntity hitTarget = sender.getLastHurtMob();
-                if (hitTarget != null && this.getHitEntity() == hitTarget) {
+                if (hitTarget != null && Objects.equals(this.getHitEntity(), hitTarget)) {
                     SlayerStyleArts.doTeleport(sender, hitTarget);
 
                 }
@@ -396,7 +397,7 @@ public class SlayerStyleArts {
 
         }
 
-        if (serverLevel == serverPlayer.level()) {
+        if (serverLevel.equals(serverPlayer.level())) {
             serverPlayer.connection.teleport(x, y, z, yaw, pitch, relativeList);
 
         } else {
@@ -412,7 +413,7 @@ public class SlayerStyleArts {
         float wrappedYaw = Mth.wrapDegrees(yaw);
         float clampedPitch = Mth.clamp(Mth.wrapDegrees(pitch), -90.0F, 90.0F);
 
-        if (serverLevel == entityIn.level()) {
+        if (serverLevel.equals(entityIn.level())) {
             entityIn.moveTo(x, y, z, wrappedYaw, clampedPitch);
             entityIn.setYHeadRot(wrappedYaw);
         } else {

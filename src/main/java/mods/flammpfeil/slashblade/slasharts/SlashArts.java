@@ -28,8 +28,10 @@ public class SlashArts {
     static public final int ChargeJustTicksMax = 5;
 
     static public int getJustReceptionSpan(LivingEntity user) {
+        // 1.20.1 的 EnchantmentHelper#getEnchantmentLevel(Enchantment, LivingEntity) 会遍历全部装备槽取最大值，
+        // 灵魂疾行只应读取主手，故显式取主手附魔等级（对齐 1.21.1）。
         return Math.min(ChargeJustTicksMax,
-                ChargeJustTicks + EnchantmentHelper.getEnchantmentLevel(Enchantments.SOUL_SPEED, user));
+                ChargeJustTicks + EnchantmentHelper.getItemEnchantmentLevel(Enchantments.SOUL_SPEED, user.getMainHandItem()));
     }
 
     public enum ArtsType {

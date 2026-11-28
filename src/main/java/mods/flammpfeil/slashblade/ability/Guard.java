@@ -109,7 +109,8 @@ public class Guard {
         long timeStartPress = input.map(i -> i.getLastPressTime(targetCommand)).orElse(-1L);
         long timeCurrent = victim.level().getGameTime();
 
-        int soulSpeedLevel = EnchantmentHelper.getEnchantmentLevel(Enchantments.SOUL_SPEED, victim);
+        // 灵魂疾行等级读取主手（1.21.1 为 getTagEnchantmentLevel(holder, stack)，1.20.1 对应 getItemEnchantmentLevel）
+        int soulSpeedLevel = EnchantmentHelper.getItemEnchantmentLevel(Enchantments.SOUL_SPEED, stack);
         int justAcceptancePeriod = 5 + soulSpeedLevel;
 
         boolean isJust = false;
@@ -142,7 +143,7 @@ public class Guard {
                 ResourceLocation current = s.resolvCurrentComboState(victim);
                 ComboState currentCS = ComboStateRegistry.REGISTRY.get().getValue(current);
                 if (currentCS != null) {
-                    return !current.equals(ComboStateRegistry.NONE.getId()) && current == currentCS.getNext(victim);
+                    return !current.equals(ComboStateRegistry.NONE.getId()) && current.equals(currentCS.getNext(victim));
                 }
                 return false;
             }).isPresent();

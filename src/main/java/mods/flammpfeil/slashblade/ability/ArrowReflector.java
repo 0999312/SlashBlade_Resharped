@@ -35,12 +35,11 @@ public class ArrowReflector {
             Vec3 dir = attacker.getLookAngle();
 
             do {
-                if (attacker instanceof LivingEntity) {
+                if (!(attacker instanceof LivingEntity living)) {
                     break;
                 }
 
-                // TODO: ???
-                ItemStack stack = ((LivingEntity) attacker).getMainHandItem();
+                ItemStack stack = living.getMainHandItem();
 
                 if (stack.isEmpty()) {
                     break;
@@ -50,12 +49,13 @@ public class ArrowReflector {
                 }
 
                 Entity target = stack.getCapability(ItemSlashBlade.BLADESTATE)
-                        .map(s -> Objects.requireNonNull(s.getTargetEntity(attacker.level()))).orElse(null);
+                        .map(s -> s.getTargetEntity(living.level())).orElse(null);
+                // 反射方向：由箭矢指向目标（或玩家视线前方 10 格的点），1.21.1 修正了反向相减的问题
                 if (target != null) {
-                    dir = arrow.position().subtract(target.getEyePosition(1.0f)).normalize();
+                    dir = target.getEyePosition(1.0f).subtract(arrow.position()).normalize();
                 } else {
-                    dir = arrow.position()
-                            .subtract(attacker.getLookAngle().scale(10).add(attacker.getEyePosition(1.0f))).normalize();
+                    dir = living.getEyePosition(1.0f).add(living.getLookAngle().scale(10)).subtract(arrow.position())
+                            .normalize();
                 }
 
             } while (false);
@@ -92,8 +92,9 @@ public class ArrowReflector {
             ComboState currentCS = ComboStateRegistry.REGISTRY.get().getValue(current) != null
                     ? ComboStateRegistry.REGISTRY.get().getValue(current)
                     : ComboStateRegistry.NONE.get();
-            if (old != current) {
-                ComboState oldCS = ComboStateRegistry.REGISTRY.get().getValue(current);
+            if (!old.equals(current)) {
+                // 超时补偿应取「上一式」的 timeout（1.21.1 用 oldCS = REGISTRY.get(old)）
+                ComboState oldCS = ComboStateRegistry.REGISTRY.get().getValue(old);
                 if (oldCS != null) {
                     ticks -= (int) TimeValueHelper.getTicksFromMSec(oldCS.getTimeoutMS());
                 }
@@ -108,7 +109,7 @@ public class ArrowReflector {
             if (ticks < period) {
                 List<Entity> founds = TargetSelector.getReflectableEntitiesWithinAABB(attacker);
 
-                founds.stream().filter(e -> (e instanceof Projectile) && ((Projectile) e).getOwner() != attacker)
+                founds.stream().filter(e -> (e instanceof Projectile) && !Objects.equals(((Projectile) e).getOwner(), attacker))
                         .forEach(e -> doReflect(e, attacker));
             }
         });

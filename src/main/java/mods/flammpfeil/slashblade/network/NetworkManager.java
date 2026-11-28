@@ -23,6 +23,9 @@ public class NetworkManager {
 
         INSTANCE.registerMessage(id++, MotionBroadcastMessage.class, MotionBroadcastMessage::encode,
                 MotionBroadcastMessage::decode, MotionBroadcastMessage::handle);
+
+        INSTANCE.registerMessage(id++, LeftClickComboMessage.class, LeftClickComboMessage::encode,
+                LeftClickComboMessage::decode, LeftClickComboMessage::handle);
     }
 
 }

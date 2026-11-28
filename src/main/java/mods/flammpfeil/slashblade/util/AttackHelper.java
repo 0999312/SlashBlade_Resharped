@@ -22,11 +22,14 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.entity.PartEntity;
 import net.minecraftforge.event.ForgeEventFactory;
 import net.minecraftforge.event.entity.player.CriticalHitEvent;
+
+import javax.annotation.Nullable;
 
 import static mods.flammpfeil.slashblade.SlashBladeConfig.REFINE_DAMAGE_MULTIPLIER;
 import static mods.flammpfeil.slashblade.SlashBladeConfig.SLASHBLADE_DAMAGE_MULTIPLIER;
@@ -34,6 +37,15 @@ import static mods.flammpfeil.slashblade.util.AttackManager.getSlashBladeDamageS
 
 public class AttackHelper {
     public static void attack(LivingEntity attacker, Entity target, float comboRatio) {
+        attack(attacker, target, comboRatio, null);
+    }
+
+    /**
+     * @param customDamageSource 若不为 null 则整条伤害链使用该伤害源（例如刀光实体自带的伤害源），
+     *                           为 null 时回退到 playerAttack / mobAttack
+     */
+    public static void attack(LivingEntity attacker, Entity target, float comboRatio,
+                              @Nullable DamageSource customDamageSource) {
         // 触发Forge事件，以兼容其他模组
         if (attacker instanceof Player player && !ForgeHooks.onPlayerAttackTarget(player, target)) {
             return;
@@ -56,12 +68,17 @@ public class AttackHelper {
 
         Vec3 originalMotion = target.getDeltaMovement();
 
-        DamageSource damageSource;
-        if (attacker instanceof Player player) {
-            damageSource = attacker.damageSources().playerAttack(player);
-        } else {
-            damageSource = attacker.damageSources().mobAttack(attacker);
+        DamageSource damageSource = customDamageSource;
+        if (damageSource == null) {
+            if (attacker instanceof Player player) {
+                damageSource = attacker.damageSources().playerAttack(player);
+            } else {
+                damageSource = attacker.damageSources().mobAttack(attacker);
+            }
         }
+
+        // 杀手类附魔加成改为在乘算之后追加（对齐 1.21.1 的 EnchantmentHelper.modifyDamage 语义）
+        baseDamage += getEnchantmentBonus(attacker, target);
 
         boolean damageSuccess = target.hurt(damageSource, (float) baseDamage);
 
@@ -77,14 +94,14 @@ public class AttackHelper {
     }
 
     /**
-     * 该方法伤害公式=(面板攻击力 + 横扫之刃附魔加成 + 评分等级加成 + 杀手类附魔加成) * 连招伤害系数 * 拔刀伤害系数 * 拔刀剑伤害调整比例 * 暴击倍率
+     * 该方法伤害公式=(面板攻击力 + 横扫之刃附魔加成 + 评分等级加成) * 连招伤害系数 * 拔刀伤害系数 * 拔刀剑伤害调整比例 * 暴击倍率
+     * 注意：杀手类附魔加成（Smite/Bane）不在此处计算，由 {@link #attack} 在乘算结束后追加
      */
     public static double calculateTotalDamage(LivingEntity attacker, Entity target, float comboRatio, boolean isCritical) {
         double baseDamage = attacker.getAttributeValue(Attributes.ATTACK_DAMAGE);
 
         baseDamage += getSweepingBonus(attacker);
         baseDamage += getRankBonus(attacker);
-        baseDamage += getEnchantmentBonus(attacker, target);
         baseDamage *= comboRatio * getSlashBladeDamageScale(attacker) * SLASHBLADE_DAMAGE_MULTIPLIER.get();
 
         if (attacker instanceof Player player) {
@@ -140,7 +157,7 @@ public class AttackHelper {
      */
     public static float calculateKnockback(LivingEntity attacker) {
         float knockback = (float) attacker.getAttributeValue(Attributes.ATTACK_KNOCKBACK);
-        knockback += EnchantmentHelper.getKnockbackBonus(attacker);
+        knockback += EnchantmentHelper.getItemEnchantmentLevel(Enchantments.KNOCKBACK, attacker.getMainHandItem());
         if (attacker.isSprinting()) {
             attacker.level().playSound(null, attacker.getX(), attacker.getY(), attacker.getZ(), SoundEvents.PLAYER_ATTACK_KNOCKBACK, attacker.getSoundSource(), 1.0F, 1.0F);
             ++knockback;
@@ -176,7 +193,7 @@ public class AttackHelper {
     public static FireAspectResult handleFireAspect(LivingEntity attacker, Entity target) {
         float preAttackHealth = 0.0F;
         boolean shouldSetFire = false;
-        int fireAspectLevel = EnchantmentHelper.getFireAspect(attacker);
+        int fireAspectLevel = EnchantmentHelper.getItemEnchantmentLevel(Enchantments.FIRE_ASPECT, attacker.getMainHandItem());
         if (target instanceof LivingEntity living) {
             preAttackHealth = living.getHealth();
             if (fireAspectLevel > 0 && !target.isOnFire()) {
@@ -217,9 +234,13 @@ public class AttackHelper {
      * 播放攻击音效与暴击效果
      */
     public static void playAttackEffects(LivingEntity attacker, Entity target, boolean isCritical) {
-        attacker.level().playSound(null, attacker.getX(), attacker.getY(), attacker.getZ(), SoundEvents.PLAYER_ATTACK_CRIT, attacker.getSoundSource(), 1.0F, 1.0F);
-        if (isCritical && attacker instanceof Player player) {
-            player.crit(target);
+        if (isCritical) {
+            attacker.level().playSound(null, attacker.getX(), attacker.getY(), attacker.getZ(), SoundEvents.PLAYER_ATTACK_CRIT, attacker.getSoundSource(), 1.0F, 1.0F);
+            if (attacker instanceof Player player) {
+                player.crit(target);
+            }
+        } else {
+            attacker.level().playSound(null, attacker.getX(), attacker.getY(), attacker.getZ(), SoundEvents.PLAYER_ATTACK_STRONG, attacker.getSoundSource(), 1.0F, 1.0F);
         }
     }
 
@@ -228,10 +249,6 @@ public class AttackHelper {
      */
     public static void handleEnchantmentsAndDurability(LivingEntity attacker, Entity target) {
         attacker.setLastHurtMob(target);
-        if (target instanceof LivingEntity living) {
-            EnchantmentHelper.doPostHurtEffects(living, attacker);
-        }
-        EnchantmentHelper.doPostDamageEffects(attacker, target);
 
         ItemStack itemStack = attacker.getMainHandItem();
         Entity entity = target;

@@ -119,6 +119,10 @@ public class SlashBladeDefinition {
         state.setMaxDamage(this.stateDefinition.getMaxDamage());
         state.setComboRoot(this.stateDefinition.getComboRoot());
         state.setSlashArtsKey(this.stateDefinition.getSpecialAttackType());
+        // 不可毁刀与声明式种型（以枚举名保存，兼容未知/未来种型）
+        state.setDestructable(this.stateDefinition.isDestructable());
+        state.setDefaultSwordTypes(
+                this.stateDefinition.getDefaultType().stream().map(type -> type.name()).toList());
 
         this.stateDefinition.getSpecialEffects().forEach(state::addSpecialEffect);
 
@@ -140,6 +144,7 @@ public class SlashBladeDefinition {
         state.setColorCode(this.renderDefinition.getSummonedSwordColor());
         state.setEffectColorInverse(this.renderDefinition.isSummonedSwordColorInverse());
         state.setCarryType(this.renderDefinition.getStandbyRenderType());
+        state.setFirstPersonOffset(this.renderDefinition.getFirstPersonOffset());
         if (!this.getName().equals(SlashBlade.prefix("none"))) {
             state.setTranslationKey(this.getTranslationKey());
         }

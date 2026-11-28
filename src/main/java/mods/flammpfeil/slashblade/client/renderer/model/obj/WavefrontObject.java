@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -249,6 +250,28 @@ public class WavefrontObject {
         return null;
     }
 
+    /**
+     * 解析 OBJ 的 1-based 索引。
+     * <p>
+     * 旧版直接 {@code list.get(Integer.parseInt(token) - 1)}：非法或越界索引会抛
+     * IndexOutOfBoundsException，堆栈里看不出是哪个文件哪一行。这里统一转成带上下文的
+     * ModelFormatException，越界即报错而不是静默画错。
+     */
+    private <T> T resolveIndex(List<T> list, String token, String kind, int lineCount) throws ModelFormatException {
+        int index;
+        try {
+            index = Integer.parseInt(token) - 1;
+        } catch (NumberFormatException e) {
+            throw new ModelFormatException("Invalid " + kind + " index '" + token + "', line " + lineCount
+                    + " in file '" + fileName + "'");
+        }
+        if (index < 0 || index >= list.size()) {
+            throw new ModelFormatException("Out of range " + kind + " index '" + token + "', line " + lineCount
+                    + " in file '" + fileName + "'");
+        }
+        return list.get(index);
+    }
+
     private Face parseFace(String line, int lineCount) throws ModelFormatException {
         Face face;
 
@@ -286,12 +309,13 @@ public class WavefrontObject {
                 for (int i = 0; i < tokens.length; ++i) {
                     subTokens = tokens[i].split("/");
 
-                    face.vertices[i] = vertices.get(Integer.parseInt(subTokens[0]) - 1);
-                    face.textureCoordinates[i] = textureCoordinates.get(Integer.parseInt(subTokens[1]) - 1);
-                    face.vertexNormals[i] = vertexNormals.get(Integer.parseInt(subTokens[2]) - 1);
+                    face.vertices[i] = resolveIndex(vertices, subTokens[0], "vertex", lineCount);
+                    face.textureCoordinates[i] = resolveIndex(textureCoordinates, subTokens[1], "texture", lineCount);
+                    face.vertexNormals[i] = resolveIndex(vertexNormals, subTokens[2], "normal", lineCount);
                 }
 
                 face.faceNormal = face.calculateFaceNormal();
+                face.initTexSigns();
             }
             // f v1/vt1 v2/vt2 v3/vt3 ...
             else if (isValidFace_V_VT_Line(line)) {
@@ -301,11 +325,12 @@ public class WavefrontObject {
                 for (int i = 0; i < tokens.length; ++i) {
                     subTokens = tokens[i].split("/");
 
-                    face.vertices[i] = vertices.get(Integer.parseInt(subTokens[0]) - 1);
-                    face.textureCoordinates[i] = textureCoordinates.get(Integer.parseInt(subTokens[1]) - 1);
+                    face.vertices[i] = resolveIndex(vertices, subTokens[0], "vertex", lineCount);
+                    face.textureCoordinates[i] = resolveIndex(textureCoordinates, subTokens[1], "texture", lineCount);
                 }
 
                 face.faceNormal = face.calculateFaceNormal();
+                face.initTexSigns();
             }
             // f v1//vn1 v2//vn2 v3//vn3 ...
             else if (isValidFace_V_VN_Line(line)) {
@@ -315,21 +340,23 @@ public class WavefrontObject {
                 for (int i = 0; i < tokens.length; ++i) {
                     subTokens = tokens[i].split("//");
 
-                    face.vertices[i] = vertices.get(Integer.parseInt(subTokens[0]) - 1);
-                    face.vertexNormals[i] = vertexNormals.get(Integer.parseInt(subTokens[1]) - 1);
+                    face.vertices[i] = resolveIndex(vertices, subTokens[0], "vertex", lineCount);
+                    face.vertexNormals[i] = resolveIndex(vertexNormals, subTokens[1], "normal", lineCount);
                 }
 
                 face.faceNormal = face.calculateFaceNormal();
+                face.initTexSigns();
             }
             // f v1 v2 v3 ...
             else if (isValidFace_V_Line(line)) {
                 face.vertices = new Vertex[tokens.length];
 
                 for (int i = 0; i < tokens.length; ++i) {
-                    face.vertices[i] = vertices.get(Integer.parseInt(tokens[i]) - 1);
+                    face.vertices[i] = resolveIndex(vertices, tokens[i], "vertex", lineCount);
                 }
 
                 face.faceNormal = face.calculateFaceNormal();
+                face.initTexSigns();
             } else {
                 throw new ModelFormatException("Error parsing entry ('" + line + "'" + ", line " + lineCount
                         + ") in file '" + fileName + "' - Incorrect format");

@@ -28,7 +28,6 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
-import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
@@ -330,10 +329,8 @@ public class EntityDrive extends EntityAbstractSummonedSword {
             if (hits instanceof LivingEntity targetLivingEntity) {
 
                 StunManager.setStun(targetLivingEntity);
-                if (!this.level().isClientSide() && shooter instanceof LivingEntity) {
-                    EnchantmentHelper.doPostHurtEffects(targetLivingEntity, shooter);
-                    EnchantmentHelper.doPostDamageEffects((LivingEntity) shooter, targetLivingEntity);
-                }
+                // 1.21.1 此处调用 EnchantmentHelper.doPostAttackEffects(ServerLevel, LivingEntity, DamageSource)，
+                // 1.20.1 没有该 API，而旧的 doPostHurtEffects/doPostDamageEffects 已被上游移除，故不再触发附魔后效
 
                 affectEntity(targetLivingEntity, getPotionEffects(), 1.0f);
 

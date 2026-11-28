@@ -16,13 +16,17 @@ import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.item.alchemy.PotionUtils;
 import net.minecraft.world.level.ClipContext;
@@ -33,14 +37,17 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
+import net.minecraftforge.common.ForgeMod;
 import net.minecraftforge.network.NetworkHooks;
 import net.minecraftforge.network.PlayMessages;
 import org.jetbrains.annotations.NotNull;
 import org.joml.Vector4f;
 
 import javax.annotation.Nullable;
+import java.nio.charset.StandardCharsets;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.UUID;
 
 public class EntitySlashEffect extends Projectile implements IShootable {
     private static final EntityDataAccessor<Integer> COLOR = SynchedEntityData
@@ -56,12 +63,24 @@ public class EntitySlashEffect extends Projectile implements IShootable {
     private static final EntityDataAccessor<Float> BASESIZE = SynchedEntityData.defineId(EntitySlashEffect.class,
             EntityDataSerializers.FLOAT);
 
+    /**
+     * 刀光 baseSize 缩放真实命中范围所用的攻击距离修饰符。
+     * 1.20.1 没有 {@code Attributes.ENTITY_INTERACTION_RANGE}，改用 Forge 的 {@link ForgeMod#ENTITY_REACH}；
+     * 且 1.20.1 的 {@link AttributeModifier} 只支持 UUID 标识，故这里同时固定 UUID 与可读名。
+     */
+    public static final String SLASH_BASE_SIZE_ATTRIBUTE_NAME = "slashblade:slash_base_size";
+    public static final UUID SLASH_BASE_SIZE_ATTRIBUTE_UUID = UUID
+            .nameUUIDFromBytes(SLASH_BASE_SIZE_ATTRIBUTE_NAME.getBytes(StandardCharsets.UTF_8));
+
     private int lifetime = 10;
     private KnockBacks action = KnockBacks.cancel;
 
     private double damage = 1.0D;
 
     private boolean cycleHit = false;
+
+    @Nullable
+    private DamageSource damageSource;
 
     private final List<Entity> alreadyHits = Lists.newArrayList();
 
@@ -344,10 +363,10 @@ public class EntitySlashEffect extends Projectile implements IShootable {
                 List<Entity> hits;
                 if (!getIndirect() && getShooter() instanceof LivingEntity shooter) {
                     float ratio = (float) damage * (getIsCritical() ? 1.1f : 1.0f);
-                    hits = AttackManager.areaAttack(shooter, this.action.action, ratio, forceHit, false, true,
-                            alreadyHits);
+                    hits = attackWithBaseSize(shooter, ratio, forceHit);
                 } else {
-                    hits = AttackManager.areaAttack(this, this.action.action, 4.0, forceHit, false, alreadyHits);
+                    hits = AttackManager.areaAttack(this, this.action.action, 4 * getBaseSize(), forceHit, false,
+                            alreadyHits, this.getDamageSource());
                 }
 
                 if (!this.doCycleHit()) {
@@ -358,6 +377,36 @@ public class EntitySlashEffect extends Projectile implements IShootable {
 
         tryDespawn();
 
+    }
+
+    /**
+     * 以 baseSize 临时缩放 shooter 的攻击距离后执行范围攻击。
+     * 修饰符在 finally 中移除，保证 areaAttack 抛异常时也不会泄漏到 shooter 身上。
+     */
+    private List<Entity> attackWithBaseSize(LivingEntity shooter, float ratio, boolean forceHit) {
+        float baseSize = this.getBaseSize();
+        AttributeInstance instance = baseSize != 1.0F ? shooter.getAttribute(ForgeMod.ENTITY_REACH.get()) : null;
+        try {
+            if (instance != null) {
+                instance.addTransientModifier(new AttributeModifier(SLASH_BASE_SIZE_ATTRIBUTE_UUID,
+                        SLASH_BASE_SIZE_ATTRIBUTE_NAME, baseSize, AttributeModifier.Operation.MULTIPLY_TOTAL));
+            }
+            return AttackManager.areaAttack(shooter, this.action.action, ratio, forceHit, false, true, alreadyHits,
+                    this.getDamageSource());
+        } finally {
+            if (instance != null) {
+                instance.removeModifier(SLASH_BASE_SIZE_ATTRIBUTE_UUID);
+            }
+        }
+    }
+
+    @Nullable
+    public DamageSource getDamageSource() {
+        return this.damageSource;
+    }
+
+    public void setDamageSource(@Nullable DamageSource damageSource) {
+        this.damageSource = damageSource;
     }
 
     public List<Entity> getAlreadyHits() {

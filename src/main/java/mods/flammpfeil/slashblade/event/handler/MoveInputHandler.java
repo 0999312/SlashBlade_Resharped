@@ -2,6 +2,7 @@ package mods.flammpfeil.slashblade.event.handler;
 
 import mods.flammpfeil.slashblade.capability.inputstate.IInputState;
 import mods.flammpfeil.slashblade.client.SlashBladeKeyMappings;
+import mods.flammpfeil.slashblade.event.client.MoveInputEvent;
 import mods.flammpfeil.slashblade.item.ItemSlashBlade;
 import mods.flammpfeil.slashblade.network.MoveCommandMessage;
 import mods.flammpfeil.slashblade.network.NetworkManager;
@@ -12,6 +13,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.capabilities.CapabilityManager;
 import net.minecraftforge.common.capabilities.CapabilityToken;
@@ -34,24 +36,14 @@ public class MoveInputHandler {
         return (data & flags) == flags;
     }
 
-    @SuppressWarnings("resource")
+    /**
+     * 采集客户端当前原始输入命令集（不含任何瞬时脉冲标志）。
+     * <p>
+     * 抽成公共方法，使 {@code LeftClickInputHandler} 在触发左键连招时能拿到与常规同步一致的快照，
+     * 避免两处各自维护一套键位判定。
+     */
     @OnlyIn(Dist.CLIENT)
-    @SubscribeEvent()
-    public static void onPlayerPostTick(ClientTickEvent event) {
-
-        if (event.phase != TickEvent.Phase.END) {
-            return;
-        }
-
-        LocalPlayer player = Minecraft.getInstance().player;
-        if (player == null) {
-            return;
-        }
-
-        if (player.getMainHandItem().isEmpty() || !player.getMainHandItem().getCapability(ItemSlashBlade.BLADESTATE).isPresent()) {
-            return;
-        }
-
+    public static EnumSet<InputCommand> collectRawCommands(LocalPlayer player) {
         EnumSet<InputCommand> commands = EnumSet.noneOf(InputCommand.class);
 
         if (player.input.up) {
@@ -92,6 +84,37 @@ public class MoveInputHandler {
             commands.add(InputCommand.M_DOWN);
         }
 
+        return commands;
+    }
+
+    @SuppressWarnings("resource")
+    @OnlyIn(Dist.CLIENT)
+    @SubscribeEvent()
+    public static void onPlayerPostTick(ClientTickEvent event) {
+
+        if (event.phase != TickEvent.Phase.END) {
+            return;
+        }
+
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null) {
+            return;
+        }
+
+        if (player.getMainHandItem().isEmpty() || !player.getMainHandItem().getCapability(ItemSlashBlade.BLADESTATE).isPresent()) {
+            return;
+        }
+
+        EnumSet<InputCommand> commands = collectRawCommands(player);
+
+        // 发包前发布，监听者可改写或取消本次命令集同步
+        MoveInputEvent moveInputEvent = new MoveInputEvent(player, commands, event);
+        MinecraftForge.EVENT_BUS.post(moveInputEvent);
+        if (moveInputEvent.isCanceled()) {
+            return;
+        }
+        commands = moveInputEvent.getNewCommands();
+
         EnumSet<InputCommand> old = player.getCapability(INPUT_STATE).map(IInputState::getCommands)
                 .orElseGet(() -> EnumSet.noneOf(InputCommand.class));
 
@@ -101,18 +124,19 @@ public class MoveInputHandler {
         boolean doSend = !old.equals(commands);
 
         if (doSend) {
+            EnumSet<InputCommand> newCommands = commands;
             player.getCapability(INPUT_STATE).ifPresent((state) -> {
-                commands.forEach(c -> {
+                newCommands.forEach(c -> {
                     if (!old.contains(c)) {
                         state.getLastPressTimes().put(c, currentTime);
                     }
                 });
 
                 state.getCommands().clear();
-                state.getCommands().addAll(commands);
+                state.getCommands().addAll(newCommands);
             });
             MoveCommandMessage msg = new MoveCommandMessage();
-            msg.command = EnumSetConverter.convertToInt(commands);
+            msg.command = EnumSetConverter.convertToInt(newCommands);
             NetworkManager.INSTANCE.sendToServer(msg);
         }
     }

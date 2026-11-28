@@ -19,7 +19,7 @@ import net.minecraft.world.item.ItemStack;
 import org.lwjgl.opengl.GL14;
 
 import java.awt.*;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
 
@@ -123,12 +123,31 @@ public class BladeRenderState extends RenderStateShard {
     }
 
 
-    private static final Map<ResourceLocation, RenderType> slashBladeBlendCache = new HashMap<>();
-    private static final Map<ResourceLocation, RenderType> slashBladeBlendColorWriteCache = new HashMap<>();
-    private static final Map<ResourceLocation, RenderType> slashBladeBlendLuminousCache = new HashMap<>();
-    private static final Map<ChargeEffectKey, RenderType> chargeEffectCache = new HashMap<>();
-    private static final Map<ResourceLocation, RenderType> luminousDepthWriteCache = new HashMap<>();
-    private static final Map<ResourceLocation, RenderType> reverseLuminousCache = new HashMap<>();
+    /** RenderType 缓存的容量上限。1.21.1 起改为有界 LRU：刀纹理数量没有上限，无界缓存等于内存泄漏。 */
+    private static final int RENDER_TYPE_CACHE_MAX = 256;
+    private static final int CHARGE_EFFECT_CACHE_MAX = 256;
+
+    private static final Map<ResourceLocation, RenderType> slashBladeBlendCache = lruCache(RENDER_TYPE_CACHE_MAX);
+    private static final Map<ResourceLocation, RenderType> slashBladeBlendColorWriteCache = lruCache(RENDER_TYPE_CACHE_MAX);
+    private static final Map<ResourceLocation, RenderType> slashBladeBlendLuminousCache = lruCache(RENDER_TYPE_CACHE_MAX);
+    private static final Map<ChargeEffectKey, RenderType> chargeEffectCache = lruCache(CHARGE_EFFECT_CACHE_MAX);
+    private static final Map<ResourceLocation, RenderType> luminousDepthWriteCache = lruCache(RENDER_TYPE_CACHE_MAX);
+    private static final Map<ResourceLocation, RenderType> reverseLuminousCache = lruCache(RENDER_TYPE_CACHE_MAX);
+
+    /**
+     * 访问顺序（accessOrder = true）的 LRU 包装：超容量时淘汰最久未用的条目。
+     */
+    private static <K, V> Map<K, V> lruCache(int maxSize) {
+        return new LinkedHashMap<>(16, 0.75f, true) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<K, V> eldest) {
+                return size() > maxSize;
+            }
+        };
+    }
+
 
     public static RenderType getSlashBladeBlend(ResourceLocation texture) {
         return slashBladeBlendCache.computeIfAbsent(texture, t -> {

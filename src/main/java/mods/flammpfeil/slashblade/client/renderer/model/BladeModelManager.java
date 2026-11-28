@@ -44,6 +44,7 @@ public class BladeModelManager {
         defaultModel = new WavefrontObject(DefaultResources.resourceDefaultModel);
 
         cache = CacheBuilder.newBuilder()
+        		.maximumSize(64)
                 .build(CacheLoader.asyncReloading(new CacheLoader<>() {
                     @Override
                     public @NotNull WavefrontObject load(@NotNull ResourceLocation key) {
@@ -54,7 +55,7 @@ public class BladeModelManager {
                         }
                     }
 
-                }, Executors.newCachedThreadPool()));
+                }, Executors.newFixedThreadPool(2)));
     }
 
     public WavefrontObject getModel(ResourceLocation loc) {

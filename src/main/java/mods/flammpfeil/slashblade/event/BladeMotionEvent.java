@@ -11,9 +11,24 @@ public class BladeMotionEvent extends Event {
 
     private ResourceLocation combo;
 
+    private long actionTime;
+
     public BladeMotionEvent(LivingEntity entity, ResourceLocation combo) {
+        this(entity, combo, 0L);
+    }
+
+    public BladeMotionEvent(LivingEntity entity, ResourceLocation combo, long actionTime) {
         this.entity = entity;
         this.combo = combo;
+        this.actionTime = actionTime;
+    }
+
+    public long getActionTime() {
+        return this.actionTime;
+    }
+
+    public void setActionTime(long actionTime) {
+        this.actionTime = actionTime;
     }
 
     public LivingEntity getEntity() {

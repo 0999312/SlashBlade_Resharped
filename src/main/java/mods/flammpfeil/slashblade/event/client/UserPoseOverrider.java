@@ -2,7 +2,10 @@ package mods.flammpfeil.slashblade.event.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import mods.flammpfeil.slashblade.capability.slashblade.ISlashBladeState;
 import mods.flammpfeil.slashblade.item.ItemSlashBlade;
+import mods.flammpfeil.slashblade.registry.ComboStateRegistry;
+import mods.flammpfeil.slashblade.registry.combo.ComboState;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -148,5 +151,49 @@ public class UserPoseOverrider {
         float rot = entity.getPersistentData().getFloat(TAG_ROT);
         float rotPrev = entity.getPersistentData().getFloat(TAG_ROT_PREV);
         matrixStack.mulPose(Axis.YP.rotationDegrees(Mth.rotLerp(partialTicks, rot, rotPrev)));
+    }
+
+    // ------------------------------------------------------------------
+    // 连招关键帧旋转（1.21.1 从 LayerMainBlade 挪到这里的派生状态查询）
+    // ------------------------------------------------------------------
+
+    /**
+     * 取连招关键帧在 {@code elapsed + tickOffset} tick 处的偏航角。
+     * <p>
+     * 客户端的 elapsed 是本地预测值，比服务端早一拍，这里减 1 与服务端时间基准对齐。
+     */
+    public static float getComboRotation(ISlashBladeState state, LivingEntity entity, int tickOffset) {
+        ComboState cs = ComboStateRegistry.REGISTRY.get().getValue(state.getComboSeq());
+        if (cs == null) {
+            return 0f;
+        }
+
+        long elapsed = state.getElapsedTime(entity);
+        if (entity.level().isClientSide) {
+            elapsed = Math.max(0, elapsed - 1);
+        }
+
+        return cs.getRotationYaw((int) elapsed + tickOffset);
+    }
+
+    public static float getComboRotation(LivingEntity entity, int tickOffset) {
+        return entity.getMainHandItem().getCapability(ItemSlashBlade.BLADESTATE)
+                .map(state -> getComboRotation(state, entity, tickOffset))
+                .orElse(0f);
+    }
+
+    public static float getInterpolatedComboRotation(ISlashBladeState state, LivingEntity entity, float partialTicks) {
+        return getInterpolatedRotation(getComboRotation(state, entity, 0), getComboRotation(state, entity, -1),
+                partialTicks);
+    }
+
+    public static float getInterpolatedComboRotation(LivingEntity entity, float partialTicks) {
+        return entity.getMainHandItem().getCapability(ItemSlashBlade.BLADESTATE)
+                .map(state -> getInterpolatedComboRotation(state, entity, partialTicks))
+                .orElse(0f);
+    }
+
+    private static float getInterpolatedRotation(float currRot, float prevRot, float partialTicks) {
+        return Mth.rotLerp(partialTicks, currRot, prevRot);
     }
 }

@@ -38,7 +38,6 @@
 package jp.nyatla.nymmd;
 
 import com.google.common.collect.Maps;
-import com.google.common.eventbus.EventBus;
 import jp.nyatla.nymmd.core.PmdBone;
 import jp.nyatla.nymmd.core.PmdFace;
 import jp.nyatla.nymmd.core.PmdIK;
@@ -165,92 +164,82 @@ public abstract class MmdMotionPlayer {
         return (float) (this._ref_vmd_motion.getMaxFrame() * (100.0 / 3));
     }
 
-    /**
-     * 指定した時刻のモーションに更新します。
-     * 
-     * @param i_position_in_msec モーションの先頭からの時刻をms単位で指定します。
-     * @throws MmdException
-     */
     public void updateMotion(float i_position_in_msec) throws MmdException {
+        updateMotionBones(i_position_in_msec);
+        updateSkinningMatrices();
+        updateSkinningVertices();
+    }
+    
+    /**
+     * 骨骼动画のみを更新する（スキニング行列・頂点スキニングを除く）。
+     * VmdAnimation など、ボーンの位置/回転のみを参照する呼び出し側で使用する。
+     *
+     * @param i_position_in_msec モーションの先頭からの時刻をms単位で指定します。
+     */
+    public void updateMotionBones(float i_position_in_msec) throws MmdException {
         final PmdIK[] ik_array = this._ref_pmd_model.getIKArray();
         final PmdBone[] bone_array = this._ref_pmd_model.getBoneArray();
         assert i_position_in_msec >= 0;
-        // 描画するフレームを計算する。
+
         float frame = (float) (i_position_in_msec / (100.0 / 3));
-        // 範囲外を除外
         if (frame > this._ref_vmd_motion.getMaxFrame()) {
             frame = this._ref_vmd_motion.getMaxFrame();
         }
+
+        // 面部表情
         this.updateFace(frame);
 
-        // 累積IK反映値初期化
+        // 骨骼重置
         for (PmdBone bone : bone_array) {
             bone.reset();
         }
 
-        // モーション更新
+        // 关键帧插值
         this.updateBone(frame);
 
-        eventBus.post(new UpdateBoneEvent.Pre(this._ref_pmd_model.getBoneArray(), this));
-
-        // ボーン行列の更新
+        // 第一次矩阵更新（IK 需要正确的初始矩阵）
         for (int i = 0; i < bone_array.length; i++) {
             bone_array[i].updateMatrix();
         }
 
-        // IKの更新
+        // IK 求解
         for (int i = 0; i < ik_array.length; i++) {
             ik_array[i].update();
         }
 
-        eventBus.post(new UpdateBoneEvent.Pre(this._ref_pmd_model.getBoneArray(), this));
-        // ボーン行列の更新
+        // 第二次矩阵更新（IK 修改了骨骼旋转，需要重新计算）
         for (int i = 0; i < bone_array.length; i++) {
             bone_array[i].updateMatrix();
         }
 
-        // Lookme!
+        // 头部追踪
         if (this._lookme_enabled) {
             this.updateNeckBone();
         }
-        //
-        // スキニング用行列の更新
+    }
+    
+    /**
+     * スキニング行列を更新する。
+     * updateMotionBones() の後に呼び出すこと。
+     * LayerMainBlade など、_skinning_mat[] を参照する呼び出し側で使用する。
+     */
+    public void updateSkinningMatrices() {
+        final PmdBone[] bone_array = this._ref_pmd_model.getBoneArray();
         for (int i = 0; i < bone_array.length; i++) {
             bone_array[i].updateSkinningMat(this._skinning_mat[i]);
         }
+    }
+    
+    /**
+     * 頂点スキニングを実行する。
+     * updateSkinningMatrices() の後に呼び出すこと。
+     * MmdMotionPlayerGL2.render() で使用するが、現在は未使用。
+     */
+    protected void updateSkinningVertices() throws MmdException {
         this.onUpdateSkinningMatrix(this._skinning_mat);
-        return;
     }
 
     protected abstract void onUpdateSkinningMatrix(MmdMatrix[] i_skinning_mat) throws MmdException;
-
-    // programmable bone control -----------
-
-    public final EventBus eventBus = new EventBus();
-
-    static public class UpdateBoneEvent {
-        public final PmdBone[] bones;
-        public final MmdMotionPlayer motionPlayer;
-
-        public UpdateBoneEvent(PmdBone[] bones, MmdMotionPlayer motionPlayer) {
-            this.bones = bones;
-            this.motionPlayer = motionPlayer;
-        }
-
-        static public class Pre extends UpdateBoneEvent {
-            public Pre(PmdBone[] bones, MmdMotionPlayer motionPlayer) {
-                super(bones, motionPlayer);
-            }
-        }
-
-        static public class Post extends UpdateBoneEvent {
-            public Post(PmdBone[] bones, MmdMotionPlayer motionPlayer) {
-                super(bones, motionPlayer);
-            }
-        }
-    }
-
-    // pbc end -----------
 
     public void setLookVector(float i_x, float i_y, float i_z) {
         this._looktarget.x = i_x;
