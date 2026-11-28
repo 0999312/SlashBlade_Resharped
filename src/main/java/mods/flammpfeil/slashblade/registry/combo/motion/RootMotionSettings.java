@@ -22,6 +22,7 @@ import javax.annotation.Nullable;
  * @param scale          位移整体缩放倍率（{@code 1.0f} 对应玩家渲染比例 {@code 1 VMD = 0.1171875 方块}）
  * @param lockInitialYaw 为 {@code true} 时锁定动作开始瞬间的实体水平朝向作为位移基准，否则每 tick 跟随当前实体朝向
  * @param airborneZeroGravity 当 {@code applyY} 生效且动画存在纵向曲线时，是否在持续期间抑制原版重力下坠并刷新摔落保护
+ * @param backOffFromEdge 当实体处于地面平地移动状态时，是否对根位移向量执行类 {@code Player#maybeBackOffFromEdge} 的边缘防掉落退避裁剪
  */
 public record RootMotionSettings(
     boolean enabled,
@@ -35,10 +36,45 @@ public record RootMotionSettings(
     boolean applyZ,
     float scale,
     boolean lockInitialYaw,
-    boolean airborneZeroGravity
+    boolean airborneZeroGravity,
+    boolean backOffFromEdge
 ) {
     /**
-     * 向后兼容的不含 {@code visualOriginFrame} 的构造器（默认 {@code visualOriginFrame = -1.0D}）。
+     * 向后兼容的 12 参数构造器（默认在未启用纵向位移 {@code !applyY} 时开启 {@code backOffFromEdge}）。
+     */
+    public RootMotionSettings(
+        boolean enabled,
+        @Nullable ResourceLocation motionLoc,
+        String boneName,
+        double startFrame,
+        double endFrame,
+        double visualOriginFrame,
+        boolean applyX,
+        boolean applyY,
+        boolean applyZ,
+        float scale,
+        boolean lockInitialYaw,
+        boolean airborneZeroGravity
+    ) {
+        this(
+            enabled,
+            motionLoc,
+            boneName,
+            startFrame,
+            endFrame,
+            visualOriginFrame,
+            applyX,
+            applyY,
+            applyZ,
+            scale,
+            lockInitialYaw,
+            airborneZeroGravity,
+            enabled && !applyY
+        );
+    }
+
+    /**
+     * 向后兼容的不含 {@code visualOriginFrame} 与 {@code backOffFromEdge} 的 11 参数构造器。
      */
     public RootMotionSettings(
         boolean enabled,
@@ -65,9 +101,11 @@ public record RootMotionSettings(
             applyZ,
             scale,
             lockInitialYaw,
-            airborneZeroGravity
+            airborneZeroGravity,
+            enabled && !applyY
         );
     }
+
     /**
      * 标准 VMD 单位到 Minecraft 玩家世界方块单位的换算比例（{@code (2 / 16) * 0.9375 = 0.1171875}）。
      */
@@ -93,16 +131,17 @@ public record RootMotionSettings(
         false,
         1.0F,
         false,
+        false,
         false
     );
 
     /**
-     * 创建启用水平（前后 + 左右）根位移的快捷构建器。
+     * 创建启用水平（前后 + 左右）根位移的快捷构建器（默认开启地面边缘防掉落退避 {@code backOffFromEdge = true}）。
      *
-     * @return 默认开启 X/Z 水平轴根位移的构建器
+     * @return 默认开启 X/Z 水平轴根位移与边缘退避的构建器
      */
     public static Builder horizontal() {
-        return new Builder().enabled(true).axes(true, false, true);
+        return new Builder().enabled(true).axes(true, false, true).backOffFromEdge(true);
     }
 
     /**
@@ -111,7 +150,7 @@ public record RootMotionSettings(
      * @return 默认开启 X/Y/Z 全轴根位移与重力抑制的构建器
      */
     public static Builder full3D() {
-        return new Builder().enabled(true).axes(true, true, true).airborneZeroGravity(true);
+        return new Builder().enabled(true).axes(true, true, true).airborneZeroGravity(true).backOffFromEdge(false);
     }
 
     /**
@@ -179,6 +218,7 @@ public record RootMotionSettings(
         protected float scale = 1.0F;
         protected boolean lockInitialYaw = false;
         protected boolean airborneZeroGravity = false;
+        protected boolean backOffFromEdge = true;
 
         /**
          * 构造默认构建器实例。
@@ -292,6 +332,17 @@ public record RootMotionSettings(
         }
 
         /**
+         * 设置当实体在平地移动时是否对根位移向量施加边缘防掉落退避（同 {@code Player#maybeBackOffFromEdge}）。
+         *
+         * @param backOffFromEdge 是否启用平地边缘退避
+         * @return 构建器自身
+         */
+        public Builder backOffFromEdge(boolean backOffFromEdge) {
+            this.backOffFromEdge = backOffFromEdge;
+            return this;
+        }
+
+        /**
          * 构建不可变的 {@link RootMotionSettings} 实例。
          *
          * @return 构建完成的配置对象
@@ -312,7 +363,8 @@ public record RootMotionSettings(
                 this.applyZ,
                 this.scale,
                 this.lockInitialYaw,
-                this.airborneZeroGravity
+                this.airborneZeroGravity,
+                this.backOffFromEdge
             );
         }
     }
