@@ -14,10 +14,12 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import org.joml.Vector3d;
 
 import javax.annotation.Nullable;
@@ -206,15 +208,34 @@ public class RootMotionApplier {
     }
     
     /**
-     * 在每个实体 tick 后执行根骨骼曲线差分采样并施加碰撞安全的物理位移。
+     * 在玩家完成本 tick 移动与姿势更新后、{@code LocalPlayer.sendPosition()} 发包前执行根位移，
+     * 使同一 tick 的移动包立即携带最新坐标与真实的 {@code onGround} 状态。
+     *
+     * @param event 玩家后置 tick 事件
+     */
+    @SubscribeEvent
+    public void onPlayerTickPost(PlayerTickEvent.Post event) {
+        this.applyEntityRootMotion(event.getEntity());
+    }
+    
+    /**
+     * 在非玩家生物完成本 tick AI 与物理移动后执行根位移。
      *
      * @param event 实体后置 tick 事件
      */
     @SubscribeEvent
     public void onEntityTickPost(EntityTickEvent.Post event) {
-        if (!(event.getEntity() instanceof LivingEntity entity)) {
-            return;
+        if (event.getEntity() instanceof LivingEntity entity && !(entity instanceof Player)) {
+            this.applyEntityRootMotion(entity);
         }
+    }
+    
+    /**
+     * 执行根骨骼曲线差分采样并施加碰撞安全、地面状态保真的物理位移。
+     *
+     * @param entity 目标生物实体
+     */
+    protected void applyEntityRootMotion(LivingEntity entity) {
         if (entity.isRemoved() || entity.isPassenger() || entity.isSleeping()) {
             return;
         }
@@ -361,11 +382,30 @@ public class RootMotionApplier {
             return;
         }
         Vec3 finalDelta = clampMagnitude(rmEvent.getWorldDelta(), MAX_STEP_BLOCKS);
+        if (settings.backOffFromEdge()) {
+            finalDelta = backOffFromEdge(entity, finalDelta);
+        }
         if (finalDelta.lengthSqr() <= 1.0e-10D) {
             return;
         }
         
+        boolean wasOnGround = entity.onGround();
+        boolean wasVerticalCollision = entity.verticalCollision;
+        boolean wasVerticalCollisionBelow = entity.verticalCollisionBelow;
+        Vec3 posBefore = entity.position();
+        
         entity.move(MoverType.SELF, finalDelta);
+        
+        if (finalDelta.y >= 0.0D && wasOnGround && finalDelta.y <= 1.0e-3D) {
+            // Entity.move 在请求位移 pos.y >= 0 时必将 verticalCollisionBelow 与 onGround 置为 false；
+            // 若移动前在地面且移动后脚下仍有支撑碰撞体（平地推进或自动迈上台阶），恢复着地判定与支撑方块，避免平地连招误进空战。
+            if (hasGroundSupportBelow(entity)) {
+                Vec3 actualMove = entity.position().subtract(posBefore);
+                entity.verticalCollision = wasVerticalCollision;
+                entity.verticalCollisionBelow = wasVerticalCollisionBelow;
+                entity.setOnGroundWithMovement(true, actualMove);
+            }
+        }
         if (settings.applyY()) {
             if (finalDelta.y > 1.0e-3D) {
                 entity.setOnGround(false);
@@ -374,6 +414,114 @@ public class RootMotionApplier {
                 suppressGravityStep(entity, finalDelta.y);
             }
         }
+    }
+    
+    /**
+     * 检测实体当前碰撞箱正下方紧贴处（{@code 1.0e-3} 方块薄层）是否存在物理支撑方块或实体碰撞体。
+     * <p>
+     * 当实体在平地推进或经 {@code maxUpStep} 踏上台阶时返回 {@code true}；当实体水平冲出悬崖边缘悬空时返回 {@code false}。
+     *
+     * @param entity 目标实体
+     * @return 若脚下紧贴处存在支撑碰撞体则返回 {@code true}
+     */
+    protected static boolean hasGroundSupportBelow(LivingEntity entity) {
+        AABB box = entity.getBoundingBox();
+        AABB probe = new AABB(box.minX, box.minY - 1.0e-3D, box.minZ, box.maxX, box.minY, box.maxZ);
+        return !entity.level().noCollision(entity, probe);
+    }
+    
+    /**
+     * 按原版 {@link Player#maybeBackOffFromEdge(Vec3, MoverType)} 算法对平地移动向量执行边缘防掉落退避裁剪。
+     * <p>
+     * 当实体非飞行、{@code !(vec.y > 0.0)} 且处于地面或 {@code maxUpStep} 支撑高度内时，以 {@code 0.05} 方块步长
+     * 分别及联合回缩 {@code X} 与 {@code Z} 分量，阻止根位移把平地连招中的实体直接推出超过 {@code maxUpStep} 落差的悬崖边缘
+     * （不限制玩家主动按住潜行键，且对任意 {@link LivingEntity} 通用）。
+     *
+     * @param entity 正在执行根位移的实体
+     * @param vec    待施加的世界空间位移向量
+     * @return 边缘防掉落退避裁剪后的位移向量
+     */
+    public static Vec3 backOffFromEdge(LivingEntity entity, Vec3 vec) {
+        if (entity instanceof Player player && player.getAbilities().flying) {
+            return vec;
+        }
+        float maxUpStep = entity.maxUpStep();
+        if (!(vec.y > 0.0D) && isAboveGround(entity, maxUpStep)) {
+            double dx = vec.x;
+            double dz = vec.z;
+            double step = 0.05D;
+            double stepX = Math.signum(dx) * step;
+            double stepZ = Math.signum(dz) * step;
+            
+            while (dx != 0.0D && canFallAtLeast(entity, dx, 0.0D, maxUpStep)) {
+                if (Math.abs(dx) <= step) {
+                    dx = 0.0D;
+                    break;
+                }
+                dx -= stepX;
+            }
+            
+            while (dz != 0.0D && canFallAtLeast(entity, 0.0D, dz, maxUpStep)) {
+                if (Math.abs(dz) <= step) {
+                    dz = 0.0D;
+                    break;
+                }
+                dz -= stepZ;
+            }
+            
+            while (dx != 0.0D && dz != 0.0D && canFallAtLeast(entity, dx, dz, maxUpStep)) {
+                if (Math.abs(dx) <= step) {
+                    dx = 0.0D;
+                } else {
+                    dx -= stepX;
+                }
+                
+                if (Math.abs(dz) <= step) {
+                    dz = 0.0D;
+                } else {
+                    dz -= stepZ;
+                }
+            }
+            
+            return new Vec3(dx, vec.y, dz);
+        }
+        return vec;
+    }
+    
+    /**
+     * 等价复刻原版 {@code Player#isAboveGround(float)}：判断实体当前是否着地，或下落距离小于 {@code maxUpStep} 且脚下剩余高度内有支撑。
+     *
+     * @param entity    目标实体
+     * @param maxUpStep 实体最大跨步高度 {@link LivingEntity#maxUpStep()}
+     * @return 若实体处于可视为平地支撑的状态则返回 {@code true}
+     */
+    protected static boolean isAboveGround(LivingEntity entity, float maxUpStep) {
+        return entity.onGround()
+            || entity.fallDistance < maxUpStep && !canFallAtLeast(entity, 0.0D, 0.0D, maxUpStep - entity.fallDistance);
+    }
+    
+    /**
+     * 等价复刻原版 {@code Player#canFallAtLeast(double, double, float)}：检测碰撞箱平移 {@code (dx, dz)} 后下方 {@code distance} 深度内是否完全无碰撞体。
+     *
+     * @param entity   目标实体
+     * @param dx       X 轴预判偏移
+     * @param dz       Z 轴预判偏移
+     * @param distance 向下探测深度
+     * @return 若下方 {@code distance} 范围内无支撑碰撞体（即会跌落超过该高度）则返回 {@code true}
+     */
+    protected static boolean canFallAtLeast(LivingEntity entity, double dx, double dz, float distance) {
+        AABB aabb = entity.getBoundingBox();
+        return entity.level().noCollision(
+            entity,
+            new AABB(
+                aabb.minX + dx,
+                aabb.minY - (double) distance - 1.0E-5F,
+                aabb.minZ + dz,
+                aabb.maxX + dx,
+                aabb.minY,
+                aabb.maxZ + dz
+            )
+        );
     }
     
     /**
