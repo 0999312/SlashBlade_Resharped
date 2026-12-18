@@ -22,6 +22,7 @@ import javax.annotation.Nullable;
  * @param scale              位移整体缩放倍率（{@code 1.0f} 对应玩家渲染比例 {@code 1 VMD = 0.1171875 方块}）
  * @param lockInitialYaw     为 {@code true} 时锁定动作开始瞬间的实体水平朝向作为位移基准，否则每 tick 跟随当前实体朝向
  * @param airborneZeroGravity 当 {@code applyY} 生效且动画存在纵向曲线时，是否在持续期间抑制原版重力下坠并刷新摔落保护
+ * @param backOffFromEdge    为 {@code true} 时，对处于平地或地面支撑高度内的根位移执行边缘防掉落退避裁剪
  */
 public record RootMotionSettings(
     boolean enabled,
@@ -35,10 +36,49 @@ public record RootMotionSettings(
     boolean applyZ,
     float scale,
     boolean lockInitialYaw,
-    boolean airborneZeroGravity
+    boolean airborneZeroGravity,
+    boolean backOffFromEdge
 ) {
     /**
-     * 向后兼容的不含 {@code visualOriginFrame} 的构造器（默认 {@code visualOriginFrame = -1.0D}）。
+     * 向后兼容的 12 参数构造器。
+     * <p>
+     * 未显式指定 {@code backOffFromEdge} 时，沿用与旧构建器一致的自动规则：
+     * 仅启用了纵向位移（{@code applyY}）的动作默认关闭边缘退避，其余启用动作默认开启。
+     */
+    public RootMotionSettings(
+        boolean enabled,
+        @Nullable ResourceLocation motionLoc,
+        String boneName,
+        double startFrame,
+        double endFrame,
+        double visualOriginFrame,
+        boolean applyX,
+        boolean applyY,
+        boolean applyZ,
+        float scale,
+        boolean lockInitialYaw,
+        boolean airborneZeroGravity
+    ) {
+        this(
+            enabled,
+            motionLoc,
+            boneName,
+            startFrame,
+            endFrame,
+            visualOriginFrame,
+            applyX,
+            applyY,
+            applyZ,
+            scale,
+            lockInitialYaw,
+            airborneZeroGravity,
+            enabled && !applyY
+        );
+    }
+
+    /**
+     * 向后兼容的不含 {@code visualOriginFrame} 与 {@code backOffFromEdge} 的 11 参数构造器
+     * （默认 {@code visualOriginFrame = -1.0D}，边缘退避按 {@code enabled && !applyY} 推导）。
      */
     public RootMotionSettings(
         boolean enabled,
@@ -65,7 +105,8 @@ public record RootMotionSettings(
             applyZ,
             scale,
             lockInitialYaw,
-            airborneZeroGravity
+            airborneZeroGravity,
+            enabled && !applyY
         );
     }
 
@@ -94,25 +135,26 @@ public record RootMotionSettings(
         false,
         1.0F,
         false,
+        false,
         false
     );
 
     /**
-     * 创建启用水平（前后 + 左右）根位移的快捷构建器。
+     * 创建启用水平（前后 + 左右）根位移的快捷构建器（默认开启边缘防掉落退避）。
      *
-     * @return 默认开启 X/Z 水平轴根位移的构建器
+     * @return 默认开启 X/Z 水平轴根位移与边缘退避的构建器
      */
     public static Builder horizontal() {
-        return new Builder().enabled(true).axes(true, false, true);
+        return new Builder().enabled(true).axes(true, false, true).backOffFromEdge(true);
     }
 
     /**
-     * 创建启用全三维（X/Y/Z）根位移的快捷构建器。
+     * 创建启用全三维（X/Y/Z）根位移的快捷构建器（默认关闭边缘退避）。
      *
-     * @return 默认开启 X/Y/Z 全轴根位移与重力抑制的构建器
+     * @return 默认开启 X/Y/Z 全轴根位移与重力抑制、关闭边缘退避的构建器
      */
     public static Builder full3D() {
-        return new Builder().enabled(true).axes(true, true, true).airborneZeroGravity(true);
+        return new Builder().enabled(true).axes(true, true, true).airborneZeroGravity(true).backOffFromEdge(false);
     }
 
     /**
@@ -180,6 +222,11 @@ public record RootMotionSettings(
         protected float scale = 1.0F;
         protected boolean lockInitialYaw = false;
         protected boolean airborneZeroGravity = false;
+        /**
+         * {@code null} 表示未显式指定，构建时按 {@code !applyY} 推导，避免自定义三维轴意外开启平地边缘限制。
+         */
+        @Nullable
+        protected Boolean backOffFromEdge = null;
 
         /**
          * 构造默认构建器实例。
@@ -293,6 +340,19 @@ public record RootMotionSettings(
         }
 
         /**
+         * 设置是否对地面上的根位移执行边缘防掉落退避裁剪。
+         * <p>
+         * 未调用本方法时，启用纵向位移的动作默认关闭，其余动作默认开启。
+         *
+         * @param backOffFromEdge 是否启用边缘退避
+         * @return 构建器自身
+         */
+        public Builder backOffFromEdge(boolean backOffFromEdge) {
+            this.backOffFromEdge = backOffFromEdge;
+            return this;
+        }
+
+        /**
          * 构建不可变的 {@link RootMotionSettings} 实例。
          *
          * @return 构建完成的配置对象
@@ -313,7 +373,8 @@ public record RootMotionSettings(
                 this.applyZ,
                 this.scale,
                 this.lockInitialYaw,
-                this.airborneZeroGravity
+                this.airborneZeroGravity,
+                this.backOffFromEdge != null ? this.backOffFromEdge : !this.applyY
             );
         }
     }

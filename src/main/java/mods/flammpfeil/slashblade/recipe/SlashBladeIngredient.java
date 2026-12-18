@@ -28,7 +28,7 @@ public class SlashBladeIngredient extends Ingredient {
     private final Set<Item> items;
     private final RequestDefinition request;
 
-    protected SlashBladeIngredient(Set<Item> items, RequestDefinition request) {
+    public SlashBladeIngredient(Set<Item> items, RequestDefinition request) {
         super(items.stream().map(item -> {
             ItemStack stack = new ItemStack(item);
             // copy NBT to prevent the stack from modifying the original, as capabilities or
@@ -47,12 +47,36 @@ public class SlashBladeIngredient extends Ingredient {
         return new SlashBladeIngredient(Set.of(item.asItem()), request);
     }
 
+    /**
+     * 创建可匹配多个不同刀物品的原材料。所有物品共用同一把刀的属性要求，
+     * 实际匹配仍由 {@link RequestDefinition#test(ItemStack)} 决定。
+     *
+     * @param items   允许的刀物品集合，按 {@link ItemLike#asItem()} 转换为真实物品并去重
+     * @param request 刀属性要求
+     * @return 支持多物品编码、匹配与网络同步的原料
+     */
+    public static Ingredient of(Set<ItemLike> items, RequestDefinition request) {
+        return new SlashBladeIngredient(items.stream().map(ItemLike::asItem).collect(Collectors.toSet()), request);
+    }
+
     public static SlashBladeIngredient of(RequestDefinition request) {
         return new SlashBladeIngredient(Set.of(SlashBladeItems.SLASHBLADE.get()), request);
     }
 
     public static SlashBladeIngredient of(ItemLike item, ResourceLocation request) {
         return new SlashBladeIngredient(Set.of(item.asItem()),
+                RequestDefinition.Builder.newInstance().name(request).build());
+    }
+
+    /**
+     * 创建要求匹配指定刀名、且可来自多个不同刀物品的原材料。
+     *
+     * @param items   允许的刀物品集合，按 {@link ItemLike#asItem()} 转换为真实物品并去重
+     * @param request 要求的刀名对应的注册表位置
+     * @return 支持多物品编码、匹配与网络同步的原料
+     */
+    public static Ingredient of(Set<ItemLike> items, ResourceLocation request) {
+        return new SlashBladeIngredient(items.stream().map(ItemLike::asItem).collect(Collectors.toSet()),
                 RequestDefinition.Builder.newInstance().name(request).build());
     }
 

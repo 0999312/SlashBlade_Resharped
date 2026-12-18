@@ -1,3 +1,25 @@
+# 1.20.1-1.9.68
+
+本次更新同步了 PR #221 的根运动与多物品原料设计，并包含锻造耐久与客户端扩展事件发布的修复。
+
+新增 / Added:
+>1. 根运动新增可选的边缘防掉落退避：开启纵向位移的动作默认关闭，其余动作默认开启，可通过 `backOffFromEdge(...)` 显式覆盖。使用完整碰撞箱预判，支持悬空台阶并保留跳跃与向上位移。
+2. 平地推进或踏上台阶后保留根运动的着地状态，避免连招途中误入空中状态。
+3. 刀剑配方的原料现在可以声明多个刀物品，共用同一套刀名、杀敌数、锻数等 `RequestDefinition` 属性要求，兼容现有 JSON 与网络同步。
+4. 为根运动边缘退避的默认规则补充单元测试。
+
+>1. Root motion adds optional horizontal edge back-off: disabled by default for motions that apply vertical movement and enabled for others, with explicit `backOffFromEdge(...)` overrides. Full collision-box probing supports overhanging steps while leaving jumps and upward movement unaffected.
+2. Root motion preserves the grounded state when moving across level ground or climbing a step, preventing combos from wrongly entering an airborne state.
+3. SlashBlade recipe ingredients can now declare a set of blade items sharing one `RequestDefinition` for name, kill count, refine count and other requirements, while remaining compatible with existing JSON and network synchronization.
+4. Added unit tests covering the default root motion edge back-off rules.
+
+修复 / Fixed:
+>1. 修复锻造结算时可能将刀的损伤值减成负数的问题（PR #224）；结算结果现在限制为不小于 0。
+2. 修复客户端扩展初始化事件未通过模组事件总线发布的问题（PR #223）；`LayerSlashBladeInitEvent` 与 `SlashEffectRenderConsumerInitEvent` 现在可由其他模组正常监听。
+
+>1. Fixed forged blades being able to receive negative damage values during refinement (PR #224); the resulting damage value is now clamped to zero.
+2. Fixed client extension initialization events being published outside the mod event bus (PR #223); other mods can now listen for `LayerSlashBladeInitEvent` and `SlashEffectRenderConsumerInitEvent`.
+
 # 1.20.1-1.9.67
 
 本次为 1.9.66 回迁版本的修复更新，重点是锁定崩溃、第一人称渲染与连招抬升。
