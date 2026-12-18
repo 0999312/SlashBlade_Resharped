@@ -42,12 +42,16 @@ public class SlashBladeIngredient implements ICustomIngredient {
     public static final StreamCodec<? super RegistryFriendlyByteBuf, SlashBladeIngredient> STREAM_CODEC =
         ByteBufCodecs.fromCodecWithRegistries(CODEC.codec());
     
-    protected SlashBladeIngredient(Set<Item> items, RequestDefinition request) {
+    public SlashBladeIngredient(Set<Item> items, RequestDefinition request) {
         if (items.isEmpty()) {
             throw new IllegalArgumentException("Cannot create a SlashBladeIngredient with no items");
         }
         this.items = Set.copyOf(items);
         this.request = request;
+    }
+    
+    public static Ingredient of(Set<ItemLike> item, RequestDefinition request) {
+        return new SlashBladeIngredient(item.stream().map(ItemLike::asItem).collect(Collectors.toSet()), request).toVanilla();
     }
     
     public static Ingredient of(ItemLike item, RequestDefinition request) {
@@ -56,6 +60,11 @@ public class SlashBladeIngredient implements ICustomIngredient {
     
     public static Ingredient of(RequestDefinition request) {
         return new SlashBladeIngredient(Set.of(SlashBladeItems.SLASHBLADE.get()), request).toVanilla();
+    }
+    
+    public static Ingredient of(Set<ItemLike> item, ResourceLocation request) {
+        return new SlashBladeIngredient(item.stream().map(ItemLike::asItem).collect(Collectors.toSet()),
+            RequestDefinition.Builder.newInstance().name(request).build()).toVanilla();
     }
     
     public static Ingredient of(ItemLike item, ResourceLocation request) {
@@ -74,9 +83,6 @@ public class SlashBladeIngredient implements ICustomIngredient {
     
     @Override
     public boolean test(ItemStack input) {
-        if (input.isEmpty()) {
-            return false;
-        }
         return items.contains(input.getItem()) && this.request.test(input);
     }
     
@@ -88,7 +94,7 @@ public class SlashBladeIngredient implements ICustomIngredient {
     @Override
     public Stream<ItemStack> getItems() {
         return items.stream().map(item -> {
-            var result = new ItemStack(item);
+            ItemStack result = new ItemStack(item);
             this.request.initItemStack(result);
             return result;
         });
