@@ -122,7 +122,7 @@ public class RefineHandler {
                 state.setRefine(e2.getRefineResult());
             }
 
-            result.setDamageValue(result.getDamageValue() - Math.max(result.getDamageValue(), materialCost * Math.max(1, level / 2)));
+            result.setDamageValue(Math.max(0, result.getDamageValue() - materialCost * Math.max(1, level / 2)));
             result.getOrCreateTag().put("bladeState", state.serializeNBT());
 
 
