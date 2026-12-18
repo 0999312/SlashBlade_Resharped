@@ -37,6 +37,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
+import net.neoforged.fml.ModLoader;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
@@ -56,8 +57,8 @@ import java.util.Optional;
 public class ClientHandler {
     @SubscribeEvent
     public static void doClientStuff(final FMLClientSetupEvent event) {
-        SlashBlade.MOD_EVENT_BUS.post(new LayerSlashBladeInitEvent());
-        SlashBlade.MOD_EVENT_BUS.post(new SlashEffectRenderConsumerInitEvent());
+        ModLoader.postEvent(new LayerSlashBladeInitEvent());
+        ModLoader.postEvent(new SlashEffectRenderConsumerInitEvent());
         
         RootMotionManager.getInstance().setOverrideStreamOpener(loc -> {
             Optional<Resource> resourceOpt = Minecraft.getInstance().getResourceManager().getResource(loc);

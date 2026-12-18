@@ -218,7 +218,11 @@ public record RootMotionSettings(
         protected float scale = 1.0F;
         protected boolean lockInitialYaw = false;
         protected boolean airborneZeroGravity = false;
-        protected boolean backOffFromEdge = true;
+        /**
+         * {@code null} 表示未显式指定，构建时按 {@code !applyY} 推导，避免自定义三维轴意外开启平地边缘限制。
+         */
+        @Nullable
+        protected Boolean backOffFromEdge = null;
 
         /**
          * 构造默认构建器实例。
@@ -332,7 +336,9 @@ public record RootMotionSettings(
         }
 
         /**
-         * 设置当实体在平地移动时是否对根位移向量施加边缘防掉落退避（同 {@code Player#maybeBackOffFromEdge}）。
+         * 设置是否对地面上的根位移执行边缘防掉落退避裁剪。
+         * <p>
+         * 未调用本方法时，启用纵向位移的动作默认关闭，其余动作默认开启。
          *
          * @param backOffFromEdge 是否启用平地边缘退避
          * @return 构建器自身
@@ -364,7 +370,7 @@ public record RootMotionSettings(
                 this.scale,
                 this.lockInitialYaw,
                 this.airborneZeroGravity,
-                this.backOffFromEdge
+                this.backOffFromEdge != null ? this.backOffFromEdge : !this.applyY
             );
         }
     }

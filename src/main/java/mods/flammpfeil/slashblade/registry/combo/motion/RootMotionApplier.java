@@ -386,6 +386,9 @@ public class RootMotionApplier {
             finalDelta = backOffFromEdge(entity, finalDelta);
         }
         if (finalDelta.lengthSqr() <= 1.0e-10D) {
+            if (settings.applyY() && settings.airborneZeroGravity() && !entity.onGround()) {
+                suppressGravityStep(entity, 0.0D);
+            }
             return;
         }
         

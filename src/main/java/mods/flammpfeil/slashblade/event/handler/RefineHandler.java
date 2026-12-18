@@ -124,7 +124,7 @@ public class RefineHandler {
             }
             
             if (!ItemSlashBlade.isIndestructible(result)) {
-                result.setDamageValue(result.getDamageValue() - Math.max(result.getDamageValue(), materialCost * Math.max(1, level / 2)));
+                result.setDamageValue(damageAfterRefinement(result.getDamageValue(), materialCost, level));
             }
             
             ItemSlashBlade.updateRarity(result);
@@ -133,6 +133,13 @@ public class RefineHandler {
         event.setMaterialCost(materialCost);
         event.setCost(costResult);
         event.setOutput(result);
+    }
+
+    /**
+     * 锻造结算后的剩余损伤：修复量为 {@code materialCost * max(1, level / 2)}，且不会把损伤扣成负数。
+     */
+    static int damageAfterRefinement(int currentDamage, int materialCost, int level) {
+        return Math.max(0, currentDamage - materialCost * Math.max(1, level / 2));
     }
     
     public int getRefineProudsoulCount(int level, ISlashBladeState state, RefineSettlementEvent e2) {

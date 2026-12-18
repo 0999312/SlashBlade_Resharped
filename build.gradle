@@ -99,9 +99,13 @@ sourceSets.main.resources { srcDir 'src/generated/resources' }
 // "optional", meaning it will not be pulled by dependents of this mod.
 configurations {
     runtimeClasspath.extendsFrom localRuntime
+    // 单元测试直接实例化主源码类型，需要继承 Minecraft / NeoForge 的编译期依赖。
+    testImplementation.extendsFrom compileOnly
 }
 
 repositories {
+    mavenCentral()
+
     flatDir {
         dir 'libs'
     }
@@ -160,6 +164,14 @@ dependencies {
     implementation "curse.maven:the-twilight-forest-227639:7797302"
     
     implementation "maven.modrinth:patchouli:1.21.1-93-neoforge"
+
+    testImplementation 'org.junit.jupiter:junit-jupiter-api:5.9.2'
+    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.9.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.9.2'
+}
+
+tasks.named('test', Test).configure {
+    useJUnitPlatform()
 }
 
 tasks.named('processResources', ProcessResources).configure {

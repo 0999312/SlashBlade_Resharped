@@ -16,6 +16,7 @@ import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModLoader;
 import net.neoforged.neoforge.common.NeoForge;
 
 import javax.annotation.Nullable;
@@ -168,7 +169,7 @@ public class PlayerAnimationOverrider {
         map.put(ComboStateRegistry.WAVE_EDGE_VERTICAL.getId(), () -> new VmdAnimation(MotionLocation, 1600, 1693, false));
         map.put(ComboStateRegistry.JUDGEMENT_CUT_END.getId(), () -> new VmdAnimation(MotionLocation, 1923, 1963, false));
         
-        SlashBlade.MOD_EVENT_BUS.post(new PlayerAnimationInitEvent(map));
+        ModLoader.postEvent(new PlayerAnimationInitEvent(map));
         // 旧扩展可能只覆写 AIR 的整段动画；仅撤下未被扩展显式覆写的默认收招。
         if (map.get(ComboStateRegistry.JUDGEMENT_CUT_SLASH_AIR.getId()) != defaultSlashAir
             && map.get(ComboStateRegistry.JUDGEMENT_CUT_SHEATH_AIR.getId()) == defaultSheathAir) {

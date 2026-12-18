@@ -1,3 +1,18 @@
+# 2.2.3-1.21.1
+
+修复 / Fixed:
+>1. 客户端初始化事件 `LayerSlashBladeInitEvent`、`SlashEffectRenderConsumerInitEvent` 改经 `ModLoader.postEvent` 发布，`PlayerAnimationInitEvent` 同样改为跨模组事件总线发布；附属 NeoForge 模组在自身模组事件总线上注册的监听器现在都能收到这些事件。
+>2. 在精炼台修复拔刀剑后，剩余损伤最低结算为 0。修复量超过当前损伤时不再产生负数耐久。
+>3. `RootMotionSettings.Builder` 未显式设置 `backOffFromEdge` 时改按 `!applyY` 推导；启用纵向位移的自定义根运动不再默认执行平地边缘退避，`horizontal()` / `full3D()` 的默认值和显式覆盖保持不变。
+>4. 根运动在悬崖边缘把位移完整裁剪掉时，启用 `applyY` 与 `airborneZeroGravity` 的腾空实体仍会在该 tick 正常抑制重力并刷新摔落保护。
+>5. `SlashBladeIngredient` 按值实现 `equals` / `hashCode`，并保持多物品原料的稳定顺序；公开构造器与工厂现在校验空值、至少一件拔刀剑物品及武器类型，数据包解码遇到未知或非拔刀剑物品 id 时返回 codec 错误，而非延迟到物品列表读取时崩溃。
+>
+>1. Client init events `LayerSlashBladeInitEvent` and `SlashEffectRenderConsumerInitEvent` are now dispatched through `ModLoader.postEvent`, and `PlayerAnimationInitEvent` uses the same cross-mod event bus dispatch; listeners registered on add-on mods' own mod event buses now receive them.
+>2. Refining a SlashBlade at an anvil now floors the remaining damage at 0, so a repair larger than the current damage no longer produces negative damage.
+>3. When `RootMotionSettings.Builder` does not explicitly set `backOffFromEdge`, it is now derived from `!applyY`; custom root motion with vertical displacement no longer enables flat-ground edge back-off by default, while the `horizontal()` / `full3D()` defaults and explicit overrides are unchanged.
+>4. When edge back-off clips a root-motion step to zero, an airborne entity with `applyY` and `airborneZeroGravity` enabled still suppresses gravity and refreshes fall protection for that tick.
+>5. `SlashBladeIngredient` now implements value-based `equals` / `hashCode` and keeps a stable order for multi-item ingredients; its public constructor and factories validate null values, at least one SlashBlade item, and the item type, while datapack decoding reports unknown or non-SlashBlade item ids as codec errors instead of crashing later when items are listed.
+
 # 2.2.2-1.21.1
 
 修复 / Fixed:
